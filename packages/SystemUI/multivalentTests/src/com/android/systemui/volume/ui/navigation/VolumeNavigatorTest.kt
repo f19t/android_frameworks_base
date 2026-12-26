@@ -72,6 +72,7 @@ class VolumeNavigatorTest : SysuiTestCase() {
                 uiEventLoggerFake,
                 volumePanelGlobalStateInteractor,
                 expandedAudioTileDetailsFeatureInteractor,
+                mock {},
             )
         }
 
