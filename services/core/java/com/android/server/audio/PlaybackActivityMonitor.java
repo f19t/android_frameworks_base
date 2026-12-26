@@ -263,6 +263,7 @@ public final class PlaybackActivityMonitor
         synchronized(mPlayerLock) {
             mPlayers.put(newPiid, apc);
             maybeMutePlayerAwaitingConnection(apc);
+            mAppVolumeController.onPlayerEvent(apc, AudioPlaybackConfiguration.PLAYER_STATE_IDLE);
         }
         return newPiid;
     }
@@ -380,6 +381,7 @@ public final class PlaybackActivityMonitor
                 return;
             }
             sEventLogger.enqueue(new PlayerEvent(piid, event, eventValues));
+            mAppVolumeController.onPlayerEvent(apc, event);
 
             if (event == AudioPlaybackConfiguration.PLAYER_UPDATE_PORT_ID) {
                 mPiidToPortId.put(piid, eventValues[0]);
@@ -719,6 +721,7 @@ public final class PlaybackActivityMonitor
                 pw.print(" " + piid);
             }
             pw.println();
+            mAppVolumeController.dump(pw);
             // banned players:
             pw.print("\n  banned uids:");
             for (int uid : mBannedUids) {
@@ -825,6 +828,9 @@ public final class PlaybackActivityMonitor
     //=================================================================
     // PlayerFocusEnforcer implementation
     private final ArrayList<Integer> mMutedPlayers = new ArrayList<Integer>();
+
+    final AppVolumeController mAppVolumeController =
+            new AppVolumeController(mPlayerLock, mPlayers, mMutedPlayers);
 
     private final DuckingManager mDuckingManager = new DuckingManager();
 
@@ -951,7 +957,7 @@ public final class PlaybackActivityMonitor
                     try {
                         sEventLogger.enqueue(new EventLogger.StringEvent("call: unmuting piid:"
                                 + piid).printLog(TAG));
-                        apc.getPlayerProxy().setVolume(1.0f);
+                        apc.getPlayerProxy().setVolume(mAppVolumeController.getVolume(apc));
                     } catch (Exception e) {
                         Log.e(TAG, "call: error unmuting player " + piid + " uid:"
                                 + apc.getClientUid(), e);
