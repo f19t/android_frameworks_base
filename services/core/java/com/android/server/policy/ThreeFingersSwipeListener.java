@@ -35,8 +35,11 @@ import com.android.server.ServiceThread;
 
 /**
  * Detects a three fingers swipe down on the default display.
+ *
+ * 一个实例对应一次监听：{@link #start()} 之后开始，{@link #stop()} 之后作废，不能重复使用。
+ * 线程和输入监视器只在两者之间存在。除 start、stop 外，所有状态都只在自己的线程上访问。
  */
-public class ThreeFingersSwipeListener {
+class ThreeFingersSwipeListener {
 
     private static final String TAG = "ThreeFingersSwipeListener";
     private static final String MONITOR_NAME = "three-fingers-swipe";
@@ -52,9 +55,9 @@ public class ThreeFingersSwipeListener {
 
     private final Context mContext;
     private final Callbacks mCallbacks;
-    private final Handler mHandler;
-    private final DisplayManager mDisplayManager;
     private final Runnable mCreateMonitorRunnable = this::createMonitor;
+    private final ServiceThread mThread;
+    private Handler mHandler;
 
     private final float[] mInitMotionY = new float[3];
     private final int[] mPointerIds = new int[3];
@@ -65,88 +68,38 @@ public class ThreeFingersSwipeListener {
     private int mScreenHeight;
     private int mScreenWidth;
     private int mThreeGestureState = THREE_GESTURE_STATE_NONE;
-    private boolean mEnabled;
+    private boolean mStopped;
     private int mCreateAttempts;
     private InputMonitor mInputMonitor;
     private InputEventReceiver mInputEventReceiver;
-    private boolean mDisplayListenerRegistered;
-    private boolean mLoggedCreate;
 
-    private final DisplayManager.DisplayListener mDisplayListener =
-            new DisplayManager.DisplayListener() {
-        @Override
-        public void onDisplayAdded(int displayId) {}
-
-        @Override
-        public void onDisplayRemoved(int displayId) {}
-
-        @Override
-        public void onDisplayChanged(int displayId) {
-            // Rotation, resolution switch or density change.
-            if (displayId == Display.DEFAULT_DISPLAY) {
-                updateDisplayMetrics();
-            }
-        }
-    };
-
-    public ThreeFingersSwipeListener(Context context, Callbacks callbacks) {
+    ThreeFingersSwipeListener(Context context, Callbacks callbacks) {
         mCallbacks = callbacks;
         mContext = context;
-        mDisplayManager = context.getSystemService(DisplayManager.class);
-        setMetrics(mContext.getResources().getDisplayMetrics());
-
-        ServiceThread thread = new ServiceThread(TAG,
-                Process.THREAD_PRIORITY_DISPLAY, false /* allowIo */);
-        thread.start();
-        mHandler = new Handler(thread.getLooper());
+        mThread = new ServiceThread(TAG, Process.THREAD_PRIORITY_DISPLAY, false /* allowIo */);
     }
 
-    public void setEnabled(boolean enabled) {
-        mHandler.post(() -> setEnabledInternal(enabled));
+    void start() {
+        mThread.start();
+        mHandler = new Handler(mThread.getLooper());
+        mHandler.post(mCreateMonitorRunnable);
     }
 
-    public void refresh() {
-        mHandler.post(this::refreshInternal);
-    }
-
-    private void setEnabledInternal(boolean enabled) {
-        if (mEnabled == enabled) {
-            return;
-        }
-        mEnabled = enabled;
-        mHandler.removeCallbacks(mCreateMonitorRunnable);
-        mCreateAttempts = 0;
-        mThreeGestureState = THREE_GESTURE_STATE_NONE;
-        if (enabled) {
-            // Log the first successful creation; silent recreations on wake up are not logged.
-            mLoggedCreate = false;
-            registerDisplayListener();
-            createMonitor();
-        } else {
-            unregisterDisplayListener();
+    void stop() {
+        mHandler.post(() -> {
+            mStopped = true;
+            mHandler.removeCallbacks(mCreateMonitorRunnable);
             disposeMonitor();
-            Slog.i(TAG, "Input monitor disposed");
-        }
-    }
-
-    private void refreshInternal() {
-        if (!mEnabled) {
-            return;
-        }
-        mHandler.removeCallbacks(mCreateMonitorRunnable);
-        mCreateAttempts = 0;
-        mThreeGestureState = THREE_GESTURE_STATE_NONE;
-        disposeMonitor();
-        createMonitor();
+        });
+        // 已经入队的消息（包括上面的释放）会先执行完，线程再退出。
+        mThread.quitSafely();
     }
 
     private void createMonitor() {
-        if (!mEnabled || mInputMonitor != null) {
+        if (mStopped || mInputMonitor != null) {
             return;
         }
         try {
-            updateDisplayMetrics();
-
             mInputMonitor = mContext.getSystemService(InputManager.class)
                     .monitorGestureInput(MONITOR_NAME, Display.DEFAULT_DISPLAY);
             mInputEventReceiver = new InputEventReceiver(
@@ -163,12 +116,6 @@ public class ThreeFingersSwipeListener {
                     }
                 }
             };
-            if (mCreateAttempts > 0 || !mLoggedCreate) {
-                Slog.i(TAG, "Input monitor created, display " + mScreenWidth + "x"
-                        + mScreenHeight + " density " + mDensity);
-                mLoggedCreate = true;
-            }
-            mCreateAttempts = 0;
         } catch (Exception e) {
             disposeMonitor();
             if (++mCreateAttempts < MAX_CREATE_ATTEMPTS) {
@@ -177,8 +124,7 @@ public class ThreeFingersSwipeListener {
                 mHandler.postDelayed(mCreateMonitorRunnable,
                         CREATE_RETRY_DELAY_MS * mCreateAttempts);
             } else {
-                Slog.e(TAG, "Failed to create input monitor, giving up until next wake up",
-                        e);
+                Slog.e(TAG, "Failed to create input monitor, giving up until next wake up", e);
             }
         }
     }
@@ -194,40 +140,21 @@ public class ThreeFingersSwipeListener {
         }
     }
 
-    private void registerDisplayListener() {
-        if (mDisplayListenerRegistered || mDisplayManager == null) {
-            return;
-        }
-        mDisplayManager.registerDisplayListener(mDisplayListener, mHandler,
-                DisplayManager.EVENT_TYPE_DISPLAY_CHANGED);
-        mDisplayListenerRegistered = true;
-    }
-
-    private void unregisterDisplayListener() {
-        if (!mDisplayListenerRegistered) {
-            return;
-        }
-        mDisplayManager.unregisterDisplayListener(mDisplayListener);
-        mDisplayListenerRegistered = false;
-    }
-
-    private void updateDisplayMetrics() {
-        final Display display = mDisplayManager != null
-                ? mDisplayManager.getDisplay(Display.DEFAULT_DISPLAY) : null;
+    /** 每次手势开始时读取，旋转、切换分辨率或改变显示大小后自然是最新值。 */
+    private boolean updateDisplayMetrics() {
+        final Display display = mContext.getSystemService(DisplayManager.class)
+                .getDisplay(Display.DEFAULT_DISPLAY);
         if (display == null) {
-            return;
+            return false;
         }
         final DisplayMetrics metrics = new DisplayMetrics();
         display.getRealMetrics(metrics);
-        setMetrics(metrics);
-    }
-
-    private void setMetrics(DisplayMetrics metrics) {
         mDensity = metrics.density;
         mThreshold = (int) (50.0f * mDensity);
         mThreeGestureThreshold = mThreshold * 3;
         mScreenHeight = metrics.heightPixels;
         mScreenWidth = metrics.widthPixels;
+        return true;
     }
 
     private void onPointerEvent(MotionEvent event) {
@@ -279,6 +206,9 @@ public class ThreeFingersSwipeListener {
 
     private boolean checkIsStartThreeGesture(MotionEvent event) {
         if (event.getEventTime() - event.getDownTime() > 500) {
+            return false;
+        }
+        if (!updateDisplayMetrics()) {
             return false;
         }
         float minX = Float.MAX_VALUE;
