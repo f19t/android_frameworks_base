@@ -68,6 +68,7 @@ import android.location.IGnssStatusListener;
 import android.location.ILocationCallback;
 import android.location.ILocationListener;
 import android.location.ILocationManager;
+import android.location.IVirtualLocationManager;
 import android.location.LastLocationRequest;
 import android.location.Location;
 import android.location.LocationManager;
@@ -429,6 +430,8 @@ public class LocationManagerService extends ILocationManager.Stub implements
     }
 
     void onSystemReady() {
+        VirtualLocationController.start(mContext);
+
         if (Build.IS_DEBUGGABLE) {
             // on debug builds, watch for location noteOps while location is off. there are some
             // scenarios (emergency location) where this is expected, but generally this should
@@ -1615,6 +1618,11 @@ public class LocationManagerService extends ILocationManager.Stub implements
     }
 
     @Override
+    public IVirtualLocationManager getVirtualLocationManager() {
+        return VirtualLocationController.getInstance();
+    }
+
+    @Override
     protected void dump(FileDescriptor fd, PrintWriter pw, String[] args) {
         if (!DumpUtils.checkDumpPermission(mContext, TAG, pw)) {
             return;
@@ -1667,6 +1675,8 @@ public class LocationManagerService extends ILocationManager.Stub implements
                                 : " [disabled]"));
             }
         }
+
+        VirtualLocationController.dump(ipw);
 
         ipw.println("Location Providers:");
         ipw.increaseIndent();

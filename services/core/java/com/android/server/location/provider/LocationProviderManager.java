@@ -104,6 +104,7 @@ import com.android.server.IoThread;
 import com.android.server.LocalServices;
 import com.android.server.location.LocationPermissions;
 import com.android.server.location.LocationPermissions.PermissionLevel;
+import com.android.server.location.VirtualLocationController;
 import com.android.server.location.fudger.LocationFudger;
 import com.android.server.location.fudger.LocationFudgerCache;
 import com.android.server.location.injector.AlarmHelper;
@@ -907,11 +908,12 @@ public class LocationProviderManager extends
                 // requests are never delayed less than MIN_REQUEST_DELAY_MS, so it only makes sense
                 // to deliver historical locations to clients with a last location older than that
                 if (maxLocationAgeMs > MIN_REQUEST_DELAY_MS) {
-                    Location lastLocation = getLastLocationUnsafe(
+                    Location lastLocation = VirtualLocationController.replaceLast(
+                            getIdentity(), mName, getLastLocationUnsafe(
                             getIdentity().getUserId(),
                             getPermissionLevel(),
                             getRequest().isBypass(),
-                            maxLocationAgeMs);
+                            maxLocationAgeMs));
                     if (lastLocation != null) {
                         executeOperation(acceptLocationChange(LocationResult.wrap(lastLocation)));
                     }
@@ -949,7 +951,8 @@ public class LocationProviderManager extends
             }
 
             LocationResult permittedLocationResult = Objects.requireNonNull(
-                    getPermittedLocationResult(fineLocationResult, getPermissionLevel()));
+                    getPermittedLocationResult(VirtualLocationController.replace(getIdentity(),
+                            fineLocationResult), getPermissionLevel()));
 
             LocationResult locationResult = permittedLocationResult.filter(
                     new Predicate<Location>() {
@@ -1307,11 +1310,12 @@ public class LocationProviderManager extends
         protected void onActive() {
             super.onActive();
 
-            Location lastLocation = getLastLocationUnsafe(
+            Location lastLocation = VirtualLocationController.replaceLast(
+                    getIdentity(), mName, getLastLocationUnsafe(
                     getIdentity().getUserId(),
                     getPermissionLevel(),
                     getRequest().isBypass(),
-                    MAX_CURRENT_LOCATION_AGE_MS);
+                    MAX_CURRENT_LOCATION_AGE_MS));
             if (lastLocation != null) {
                 executeOperation(acceptLocationChange(LocationResult.wrap(lastLocation)));
             }
@@ -1378,7 +1382,8 @@ public class LocationProviderManager extends
                 fineLocationResult = fineLocationResult.asLastLocationResult();
             }
 
-            LocationResult locationResult = getPermittedLocationResult(fineLocationResult,
+            LocationResult locationResult = getPermittedLocationResult(
+                    VirtualLocationController.replace(getIdentity(), fineLocationResult),
                     getPermissionLevel());
 
             // deliver location
@@ -1833,11 +1838,11 @@ public class LocationProviderManager extends
         }
 
         Location location = getPermittedLocation(
-                getLastLocationUnsafe(
+                VirtualLocationController.replaceLast(identity, mName, getLastLocationUnsafe(
                         identity.getUserId(),
                         permissionLevel,
                         request.isBypass(),
-                        Long.MAX_VALUE),
+                        Long.MAX_VALUE)),
                 permissionLevel);
 
         if (location != null) {

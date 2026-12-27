@@ -27,6 +27,7 @@ import android.location.GnssMeasurementRequest;
 import android.location.IGnssAntennaInfoListener;
 import android.location.IGnssMeasurementsListener;
 import android.location.IGnssStatusListener;
+import android.location.IVirtualLocationManager;
 import android.location.IGnssNavigationMessageListener;
 import android.location.IGnssNmeaListener;
 import android.location.ILocationCallback;
@@ -150,4 +151,7 @@ interface ILocationManager
     String[] getBackgroundThrottlingWhitelist();
     PackageTagsList getIgnoreSettingsAllowlist();
     PackageTagsList getAdasAllowlist();
+
+    // 虚拟定位，系统就绪前为 null。权限由返回的接口自己检查
+    @nullable IVirtualLocationManager getVirtualLocationManager();
 }

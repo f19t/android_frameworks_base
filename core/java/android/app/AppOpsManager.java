@@ -10159,7 +10159,8 @@ public class AppOpsManager {
 
             SyncNotedAppOp syncOp = null;
             boolean isNoteOpDuplicated = false;
-            if (isNoteOpBatchingSupported()) {
+            // 定位权限每次都要问系统：虚拟定位会让 noteOp 与 checkOp 的结果不同，用本地结果会漏掉
+            if (isNoteOpBatchingSupported() && !OPS_WITHOUT_CACHING.get(op, false)) {
                 int mode = sAppOpModeCache.query(
                         new AppOpModeQuery(op, uid, packageName, virtualDeviceId, attributionTag,
                                 "noteOpNoThrow"));
