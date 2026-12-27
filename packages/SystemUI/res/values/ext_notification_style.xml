@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 通知卡片样式，单独成文件，避免改动上游的 config.xml -->
+<resources>
+    <!-- 设置 App 据此判断系统是否包含新的通知样式 -->
+    <bool name="config_ext_notification_style">true</bool>
+</resources>

@@ -18,6 +18,7 @@ package com.android.systemui.shade.ui
 
 import android.content.Context
 import com.android.internal.graphics.ColorUtils
+import com.android.systemui.ext.notification.NotificationStyle
 import com.android.systemui.res.R
 
 object ShadeColors {
@@ -31,6 +32,7 @@ object ShadeColors {
      */
     @JvmStatic
     fun shadePanel(context: Context, blurSupported: Boolean, withScrim: Boolean): Int {
+        if (NotificationStyle.enabled) return NotificationStyle.panelColor(context, blurSupported)
         return if (blurSupported) {
             if (withScrim) {
                 ColorUtils.compositeColors(
