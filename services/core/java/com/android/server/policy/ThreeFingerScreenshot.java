@@ -18,6 +18,7 @@ import android.content.ContentResolver;
 import android.content.Context;
 import android.database.ContentObserver;
 import android.os.Handler;
+import android.os.SystemProperties;
 import android.os.UserHandle;
 import android.provider.Settings;
 
@@ -62,6 +63,8 @@ class ThreeFingerScreenshot {
 
     /** 开始监听开关并按当前值生效，只调用一次。 */
     void start() {
+        // 告诉设置 App 系统里有这个功能，否则它的开关是灰的。
+        SystemProperties.set("sys." + KEY_THREE_FINGER_SCREENSHOT, "1");
         final ContentObserver observer = new ContentObserver(mHandler) {
             @Override
             public void onChange(boolean selfChange) {
