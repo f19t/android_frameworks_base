@@ -2016,6 +2016,7 @@ class ContextImpl extends Context {
             }
 
             if (intent != null) {
+                BlankPass.filterBroadcast(intent);
                 intent.setExtrasClassLoader(getClassLoader());
                 // TODO: determine at registration time if caller is
                 // protecting themselves with signature permission

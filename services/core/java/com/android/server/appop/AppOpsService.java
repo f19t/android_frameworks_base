@@ -101,6 +101,7 @@ import android.app.AppOpsManager.OpFlags;
 import android.app.AppOpsManagerInternal;
 import android.app.AppOpsManagerInternal.CheckOpsDelegate;
 import android.app.AsyncNotedAppOp;
+import android.app.IBlankPassManager;
 import android.app.RuntimeAppOpAccessMessage;
 import android.app.SyncNotedAppOp;
 import android.app.admin.DevicePolicyManagerInternal;
@@ -129,6 +130,7 @@ import android.os.Handler;
 import android.os.HandlerExecutor;
 import android.os.IBinder;
 import android.os.PackageTagsList;
+import android.os.Parcel;
 import android.os.Process;
 import android.os.RemoteCallback;
 import android.os.RemoteCallbackList;
@@ -1256,6 +1258,14 @@ public class AppOpsService extends IAppOpsService.Stub {
                     }
                 });
         mSensorPrivacyManager = SensorPrivacyManager.getInstance(mContext);
+
+        BlankPassController.start(mContext, (code, uid) -> notifyOpChangedForAllPkgsInUid(code, uid,
+                false, PERSISTENT_DEVICE_ID_DEFAULT));
+    }
+
+    @Override
+    public IBlankPassManager getBlankPassManager() {
+        return BlankPassController.getInstance();
     }
 
     @VisibleForTesting
@@ -5994,6 +6004,17 @@ public class AppOpsService extends IAppOpsService.Stub {
         }
     }
 
+    @Override
+    public boolean onTransact(int code, Parcel data, Parcel reply, int flags)
+            throws RemoteException {
+        BlankPassController.beginRequest();
+        try {
+            return super.onTransact(code, data, reply, flags);
+        } finally {
+            BlankPassController.endRequest();
+        }
+    }
+
     @Override public void onShellCommand(FileDescriptor in, FileDescriptor out,
             FileDescriptor err, String[] args, ShellCallback callback,
             ResultReceiver resultReceiver) {
@@ -6484,6 +6505,8 @@ public class AppOpsService extends IAppOpsService.Stub {
     @Override
     protected void dump(FileDescriptor fd, PrintWriter pw, String[] args) {
         if (!DumpUtils.checkDumpAndUsageStatsPermission(mContext, TAG, pw)) return;
+
+        BlankPassController.dump(pw);
 
         int dumpOp = OP_NONE;
         String dumpPackage = null;

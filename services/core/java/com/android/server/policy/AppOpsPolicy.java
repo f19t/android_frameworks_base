@@ -57,6 +57,7 @@ import com.android.internal.util.function.NonaFunction;
 import com.android.internal.util.function.QuadFunction;
 import com.android.internal.util.function.UndecFunction;
 import com.android.server.LocalServices;
+import com.android.server.appop.BlankPassController;
 import com.android.server.location.VirtualLocationController;
 
 import java.io.PrintWriter;
@@ -235,6 +236,9 @@ public final class AppOpsPolicy implements AppOpsManagerInternal.CheckOpsDelegat
     public int checkOperation(int code, int uid, String packageName,
             @Nullable String attributionTag, int virtualDeviceId, boolean raw,
             HexFunction<Integer, Integer, String, String, Integer, Boolean, Integer> superImpl) {
+        if (BlankPassController.shouldIgnoreCheck(code, uid)) {
+            return AppOpsManager.MODE_IGNORED;
+        }
         return superImpl.apply(code, resolveUid(code, uid), packageName, attributionTag,
                 virtualDeviceId, raw);
     }
@@ -252,7 +256,8 @@ public final class AppOpsPolicy implements AppOpsManagerInternal.CheckOpsDelegat
             boolean shouldCollectMessage, int notedCount,
             @NonNull NonaFunction<Integer, Integer, String, String,
                     Integer, Boolean, String, Boolean, Integer, SyncNotedAppOp> superImpl) {
-        if (VirtualLocationController.shouldIgnoreLocationOp(code, uid)) {
+        if (VirtualLocationController.shouldIgnoreLocationOp(code, uid)
+                || BlankPassController.shouldIgnoreNote(code, uid)) {
             return new SyncNotedAppOp(AppOpsManager.MODE_IGNORED, code, attributionTag,
                     packageName);
         }
@@ -267,8 +272,8 @@ public final class AppOpsPolicy implements AppOpsManagerInternal.CheckOpsDelegat
             boolean shouldCollectMessage, boolean skipProxyOperation, @NonNull HexFunction<Integer,
                     AttributionSource, Boolean, String, Boolean, Boolean,
                     SyncNotedAppOp> superImpl) {
-        if (VirtualLocationController.shouldIgnoreLocationOp(code,
-                attributionSource.getNextUid())) {
+        if (VirtualLocationController.shouldIgnoreLocationOp(code, attributionSource.getNextUid())
+                || BlankPassController.shouldIgnoreNote(code, attributionSource.getNextUid())) {
             return new SyncNotedAppOp(AppOpsManager.MODE_IGNORED, code,
                     attributionSource.getNextAttributionTag(),
                     attributionSource.getNextPackageName());
@@ -287,6 +292,10 @@ public final class AppOpsPolicy implements AppOpsManagerInternal.CheckOpsDelegat
             int attributionChainId, @NonNull DodecFunction<IBinder, Integer, Integer, String,
                     String, Integer, Boolean, Boolean, String, Boolean, Integer, Integer,
                     SyncNotedAppOp> superImpl) {
+        if (BlankPassController.shouldIgnoreNote(code, uid)) {
+            return new SyncNotedAppOp(AppOpsManager.MODE_IGNORED, code, attributionTag,
+                    packageName);
+        }
         return superImpl.apply(token, resolveDatasourceOp(code, uid, packageName, attributionTag),
                 resolveUid(code, uid), packageName, attributionTag, virtualDeviceId,
                 startIfModeDefault, shouldCollectAsyncNotedOp, message, shouldCollectMessage,
@@ -301,6 +310,11 @@ public final class AppOpsPolicy implements AppOpsManagerInternal.CheckOpsDelegat
             @AttributionFlags int proxiedAttributionFlags, int attributionChainId,
             @NonNull UndecFunction<IBinder, Integer, AttributionSource, Boolean, Boolean, String,
                     Boolean, Boolean, Integer, Integer, Integer, SyncNotedAppOp> superImpl) {
+        if (BlankPassController.shouldIgnoreNote(code, attributionSource.getNextUid())) {
+            return new SyncNotedAppOp(AppOpsManager.MODE_IGNORED, code,
+                    attributionSource.getNextAttributionTag(),
+                    attributionSource.getNextPackageName());
+        }
         return superImpl.apply(clientId, resolveDatasourceOp(code, attributionSource.getUid(),
                 attributionSource.getPackageName(), attributionSource.getAttributionTag()),
                 attributionSource, startIfModeDefault, shouldCollectAsyncNotedOp, message,

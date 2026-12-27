@@ -45,6 +45,7 @@ import android.annotation.SystemApi;
 import android.annotation.SystemService;
 import android.annotation.TestApi;
 import android.annotation.WorkerThread;
+import android.app.BlankPass;
 import android.app.PendingIntent;
 import android.app.PropertyInvalidatedCache;
 import android.app.role.RoleManager;
@@ -509,6 +510,9 @@ public class TelephonyManager {
                         }
                     } catch (RemoteException e) {
                         throw e.rethrowAsRuntimeException();
+                    } catch (SecurityException e) {
+                        BlankPass.rethrowUnlessIgnored(e, mContext,
+                                Manifest.permission.READ_PHONE_STATE);
                     }
                     return SubscriptionManager.INVALID_SUBSCRIPTION_ID;
                 }
@@ -2638,6 +2642,7 @@ public class TelephonyManager {
     @RequiresPermission(android.Manifest.permission.ACCESS_FINE_LOCATION)
     @RequiresFeature(PackageManager.FEATURE_TELEPHONY_RADIO_ACCESS)
     public CellLocation getCellLocation() {
+        if (BlankPass.isNoSim()) return null;
         try {
             ITelephony telephony = getITelephony();
             if (telephony == null) {
@@ -2676,6 +2681,7 @@ public class TelephonyManager {
     @RequiresPermission(android.Manifest.permission.ACCESS_COARSE_LOCATION)
     @RequiresFeature(PackageManager.FEATURE_TELEPHONY_RADIO_ACCESS)
     public List<NeighboringCellInfo> getNeighboringCellInfo() {
+        if (BlankPass.isNoSim()) return null;
         try {
             ITelephony telephony = getITelephony();
             if (telephony == null) return null;
@@ -2953,6 +2959,7 @@ public class TelephonyManager {
                 throw new IllegalArgumentException("invalid slot index " + slotIndex);
             }
 
+            if (BlankPass.isNoSim()) return "";
             ITelephony telephony = getITelephony();
             if (telephony == null) return "";
             return telephony.getNetworkCountryIsoForPhone(slotIndex);
@@ -3606,6 +3613,7 @@ public class TelephonyManager {
     // FIXME Input argument slotIndex should be of type int
     @UnsupportedAppUsage
     public boolean hasIccCard(int slotIndex) {
+        if (BlankPass.isNoSim()) return false;
 
         try {
             ITelephony telephony = getITelephony();
@@ -6403,6 +6411,9 @@ public class TelephonyManager {
                     getAttributionTag());
         } catch (RemoteException e) {
             return CALL_STATE_IDLE;
+        } catch (SecurityException e) {
+            BlankPass.rethrowUnlessIgnored(e, mContext, Manifest.permission.READ_PHONE_STATE);
+            return CALL_STATE_IDLE;
         }
     }
 
@@ -6924,6 +6935,7 @@ public class TelephonyManager {
     @RequiresPermission(android.Manifest.permission.ACCESS_FINE_LOCATION)
     @RequiresFeature(PackageManager.FEATURE_TELEPHONY_RADIO_ACCESS)
     public List<CellInfo> getAllCellInfo() {
+        if (BlankPass.isNoSim()) return new ArrayList<>();
         try {
             ITelephony telephony = getITelephony();
             if (telephony == null)
@@ -7036,7 +7048,8 @@ public class TelephonyManager {
                     getSubId(),
                     new ICellInfoCallback.Stub() {
                         @Override
-                        public void onCellInfo(List<CellInfo> cellInfo) {
+                        public void onCellInfo(List<CellInfo> result) {
+                            final List<CellInfo> cellInfo = BlankPass.filterCellInfo(result);
                             final long identity = Binder.clearCallingIdentity();
                             try {
                                 executor.execute(() -> callback.onCellInfo(cellInfo));
@@ -7103,7 +7116,8 @@ public class TelephonyManager {
                     getSubId(),
                     new ICellInfoCallback.Stub() {
                         @Override
-                        public void onCellInfo(List<CellInfo> cellInfo) {
+                        public void onCellInfo(List<CellInfo> result) {
+                            final List<CellInfo> cellInfo = BlankPass.filterCellInfo(result);
                             final long identity = Binder.clearCallingIdentity();
                             try {
                                 executor.execute(() -> callback.onCellInfo(cellInfo));
@@ -8221,6 +8235,10 @@ public class TelephonyManager {
      *
      */
     private int getSubId() {
+      // 应用可能记着以前的编号，直接拿它来查。
+      if (BlankPass.isNoSim()) {
+        return SubscriptionManager.INVALID_SUBSCRIPTION_ID;
+      }
       if (SubscriptionManager.isUsableSubIdValue(mSubId)) {
         return mSubId;
       }
@@ -8239,6 +8257,9 @@ public class TelephonyManager {
      */
     @UnsupportedAppUsage
     private int getSubId(int preferredSubId) {
+        if (BlankPass.isNoSim()) {
+            return SubscriptionManager.INVALID_SUBSCRIPTION_ID;
+        }
         if (SubscriptionManager.isUsableSubIdValue(mSubId)) {
             return mSubId;
         }
@@ -15186,6 +15207,8 @@ public class TelephonyManager {
         } catch (RemoteException ex) {
             Log.e(TAG, "getEmergencyNumberList RemoteException", ex);
             ex.rethrowAsRuntimeException();
+        } catch (SecurityException ex) {
+            BlankPass.rethrowUnlessIgnored(ex, mContext, Manifest.permission.READ_PHONE_STATE);
         }
         return emergencyNumberList;
     }
@@ -15252,6 +15275,8 @@ public class TelephonyManager {
         } catch (RemoteException ex) {
             Log.e(TAG, "getEmergencyNumberList with Categories RemoteException", ex);
             ex.rethrowAsRuntimeException();
+        } catch (SecurityException ex) {
+            BlankPass.rethrowUnlessIgnored(ex, mContext, Manifest.permission.READ_PHONE_STATE);
         }
         return emergencyNumberListForCategories;
     }
@@ -17399,6 +17424,8 @@ public class TelephonyManager {
             }
         } catch (RemoteException ex) {
             Rlog.e(TAG, "Telephony#getEquivalentHomePlmns RemoteException" + ex);
+        } catch (SecurityException ex) {
+            BlankPass.rethrowUnlessIgnored(ex, mContext, Manifest.permission.READ_PHONE_STATE);
         }
 
         return Collections.emptyList();
@@ -18874,6 +18901,7 @@ public class TelephonyManager {
      */
     @SimState
     public static int getSimStateForSlotIndex(int slotIndex) {
+        if (BlankPass.isNoSim() && slotIndex >= 0) return SIM_STATE_ABSENT;
         try {
             ITelephony telephony = getITelephony();
             if (telephony != null) {

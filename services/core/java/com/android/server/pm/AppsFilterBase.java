@@ -38,6 +38,7 @@ import android.util.SparseArray;
 
 import com.android.internal.annotations.VisibleForTesting;
 import com.android.internal.util.function.QuadFunction;
+import com.android.server.appop.BlankPassController;
 import com.android.server.om.OverlayReferenceMapper;
 import com.android.server.pm.pkg.AndroidPackage;
 import com.android.server.pm.pkg.PackageStateInternal;
@@ -364,6 +365,9 @@ public abstract class AppsFilterBase implements AppsFilterSnapshot {
                 // if the caller is pcc uid, use the visibility of its app uid
                 callingUid = UserHandle.getUid(userId, packageSetting.getAppId());
             }
+            if (isHiddenByBlankPass(callingUid, targetPkgSetting, userId)) {
+                return true;
+            }
             // use cache
             if (mCacheReady && mCacheEnabled) {
                 if (!shouldFilterApplicationUsingCache(callingUid,
@@ -403,6 +407,24 @@ public abstract class AppsFilterBase implements AppsFilterSnapshot {
             return true;
         }
         return mShouldFilterCache.valueAt(callingIndex, targetIndex);
+    }
+
+    /**
+     * 空白通行证：名单内的应用只能看到系统应用，和与它有来往的应用。它用到的共享库始终可见，否则可能无法启动。
+     */
+    private boolean isHiddenByBlankPass(int callingUid, PackageStateInternal target, int userId) {
+        if (target.isSystem() || !BlankPassController.isAppHidden(callingUid,
+                target.getPackageName())) {
+            return false;
+        }
+        final AndroidPackage pkg = target.getPkg();
+        final int targetAppId = target.getAppId();
+        final int targetUid = UserHandle.getUid(userId, targetAppId);
+        return (pkg == null || !pkg.isStaticSharedLibrary())
+                && !isForceQueryable(targetAppId)
+                && !isImplicitlyQueryable(callingUid, targetUid)
+                && !isRetainedImplicitlyQueryable(callingUid, targetUid)
+                && !isQueryableViaUsesLibrary(UserHandle.getAppId(callingUid), targetAppId);
     }
 
     protected boolean shouldFilterApplicationInternal(Computer snapshot, int callingUid,

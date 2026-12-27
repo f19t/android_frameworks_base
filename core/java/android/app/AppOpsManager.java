@@ -8634,6 +8634,22 @@ public class AppOpsManager {
     static {
         OPS_WITHOUT_CACHING.put(OP_COARSE_LOCATION, true);
         OPS_WITHOUT_CACHING.put(OP_FINE_LOCATION, true);
+        // 空白通行证拦截的操作，与 BlankPassController 的名单一致。它让 noteOp 与 checkOp 的结果不同，
+        // 而且 checkOp 的结果因调用者而异，用本地结果会漏掉
+        for (int op : new int[] {
+                OP_READ_CONTACTS, OP_WRITE_CONTACTS, OP_GET_ACCOUNTS,
+                OP_READ_CALL_LOG, OP_WRITE_CALL_LOG, OP_PROCESS_OUTGOING_CALLS,
+                OP_READ_SMS, OP_RECEIVE_SMS, OP_RECEIVE_MMS, OP_RECEIVE_WAP_PUSH,
+                OP_READ_CELL_BROADCASTS, OP_READ_ICC_SMS, OP_SEND_SMS,
+                OP_READ_CALENDAR, OP_WRITE_CALENDAR,
+                OP_READ_PHONE_STATE, OP_READ_PHONE_NUMBERS, OP_CALL_PHONE, OP_ANSWER_PHONE_CALLS,
+                OP_ADD_VOICEMAIL, OP_USE_SIP, OP_ACCEPT_HANDOVER,
+                OP_READ_MEDIA_IMAGES, OP_READ_MEDIA_VIDEO, OP_READ_EXTERNAL_STORAGE,
+                OP_ACCESS_MEDIA_LOCATION, OP_LEGACY_STORAGE, OP_MANAGE_EXTERNAL_STORAGE,
+                OP_RECORD_AUDIO, OP_ACTIVITY_RECOGNITION, OP_BODY_SENSORS, OP_READ_HEART_RATE,
+        }) {
+            OPS_WITHOUT_CACHING.put(op, true);
+        }
     }
 
     private static boolean isAppOpModeCachingEnabled(int opCode) {

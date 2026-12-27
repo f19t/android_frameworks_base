@@ -33,6 +33,7 @@ import android.app.ActivityManager.RestrictionLevel;
 import android.app.ActivityManagerInternal;
 import android.app.AppGlobals;
 import android.app.AppOpsManager;
+import android.app.BlankPassApp;
 import android.app.compat.CompatChanges;
 import android.app.job.JobInfo;
 import android.compat.annotation.ChangeId;
@@ -86,6 +87,7 @@ import com.android.internal.util.FrameworkStatsLog;
 import com.android.internal.util.IndentingPrintWriter;
 import com.android.server.LocalServices;
 import com.android.server.SystemService;
+import com.android.server.appop.BlankPassController;
 import com.android.server.pm.permission.LegacyPermissionManagerInternal;
 
 import java.io.FileDescriptor;
@@ -1198,7 +1200,9 @@ public final class ContentService extends IContentService.Stub {
 
         final boolean canAccessAccounts =
             mContext.checkCallingOrSelfPermission(Manifest.permission.GET_ACCOUNTS)
-                == PackageManager.PERMISSION_GRANTED;
+                == PackageManager.PERMISSION_GRANTED
+                // 这里只看权限，不看 AppOps
+                && !BlankPassController.isBlank(Binder.getCallingUid(), BlankPassApp.ITEM_CONTACTS);
         final List<SyncInfo> results;
         final int callingUid = Binder.getCallingUid();
         final long identityToken = clearCallingIdentity();

@@ -19,6 +19,7 @@ package android.os;
 import android.annotation.NonNull;
 import android.annotation.Nullable;
 import android.annotation.SystemApi;
+import android.app.BlankPass;
 import android.compat.annotation.UnsupportedAppUsage;
 import android.ravenwood.annotation.RavenwoodKeepWholeClass;
 import android.util.Log;
@@ -148,7 +149,8 @@ public class SystemProperties {
     @SystemApi
     public static String get(@NonNull String key) {
         if (TRACK_KEY_ACCESS) onKeyAccess(key);
-        return native_get(key);
+        final String blank = BlankPass.getSystemProperty(key, "");
+        return blank != null ? blank : native_get(key);
     }
 
     /**
@@ -164,7 +166,8 @@ public class SystemProperties {
     @SystemApi
     public static String get(@NonNull String key, @Nullable String def) {
         if (TRACK_KEY_ACCESS) onKeyAccess(key);
-        return native_get(key, def);
+        final String blank = BlankPass.getSystemProperty(key, def);
+        return blank != null ? blank : native_get(key, def);
     }
 
     /**

@@ -1565,6 +1565,8 @@ public class TelecomManager {
             try {
                 return service.getSelfManagedPhoneAccounts(mContext.getOpPackageName(),
                         mContext.getAttributionTag()).getList();
+            } catch (SecurityException e) {
+                rethrowUnlessIgnored(e, Manifest.permission.READ_PHONE_STATE);
             } catch (RemoteException e) {
                 Log.e(TAG, "Error calling ITelecomService#getSelfManagedPhoneAccounts()", e);
             }
@@ -1647,6 +1649,8 @@ public class TelecomManager {
             try {
                 return service.getCallCapablePhoneAccounts(includeDisabledAccounts,
                         mContext.getOpPackageName(), mContext.getAttributionTag(), false).getList();
+            } catch (SecurityException e) {
+                rethrowUnlessIgnored(e, Manifest.permission.READ_PHONE_STATE);
             } catch (RemoteException e) {
                 Log.e(TAG, "Error calling ITelecomService#getCallCapablePhoneAccounts("
                         + includeDisabledAccounts + ")", e);
@@ -2209,6 +2213,8 @@ public class TelecomManager {
             try {
                 return service.isInManagedCall(mContext.getOpPackageName(),
                         mContext.getAttributionTag());
+            } catch (SecurityException e) {
+                rethrowUnlessIgnored(e, Manifest.permission.READ_PHONE_STATE);
             } catch (RemoteException e) {
                 Log.e(TAG, "RemoteException calling isInManagedCall().", e);
             }
@@ -2240,6 +2246,8 @@ public class TelecomManager {
             try {
                 return service.getCallStateUsingPackage(mContext.getOpPackageName(),
                         mContext.getAttributionTag());
+            } catch (SecurityException e) {
+                rethrowUnlessIgnored(e, Manifest.permission.READ_PHONE_STATE);
             } catch (RemoteException e) {
                 Log.d(TAG, "RemoteException calling getCallState().", e);
             }
@@ -2398,6 +2406,8 @@ public class TelecomManager {
             try {
                 return service.isTtySupported(mContext.getOpPackageName(),
                         mContext.getAttributionTag());
+            } catch (SecurityException e) {
+                rethrowUnlessIgnored(e, Manifest.permission.READ_PHONE_STATE);
             } catch (RemoteException e) {
                 Log.e(TAG, "RemoteException attempting to get TTY supported state.", e);
             }
@@ -2756,6 +2766,8 @@ public class TelecomManager {
             try {
                 service.placeCall(address, extras == null ? new Bundle() : extras,
                         mContext.getOpPackageName(), mContext.getAttributionTag());
+            } catch (SecurityException e) {
+                rethrowUnlessIgnored(e, Manifest.permission.CALL_PHONE);
             } catch (RemoteException e) {
                 Log.e(TAG, "Error calling ITelecomService#placeCall", e);
             }
@@ -3492,6 +3504,15 @@ public class TelecomManager {
 
     private boolean isSystemProcess() {
         return Process.myUid() == Process.SYSTEM_UID;
+    }
+
+    /**
+     * 空白通行证：应用有权限、但被设成了“忽略”时，不抛出异常，由调用者给出空值，否则应用会闪退。
+     */
+    private void rethrowUnlessIgnored(SecurityException e, String permission) {
+        if (mContext.checkSelfPermission(permission) != PackageManager.PERMISSION_GRANTED) {
+            throw e;
+        }
     }
 
     private ITelecomService getTelecomService() {

@@ -16,11 +16,13 @@
 
 package com.android.server;
 
+import android.app.BlankPassApp;
 import android.content.Context;
 import android.location.Country;
 import android.location.CountryListener;
 import android.location.ICountryDetector;
 import android.location.ICountryListener;
+import android.os.Binder;
 import android.os.Handler;
 import android.os.IBinder;
 import android.os.RemoteException;
@@ -33,6 +35,7 @@ import com.android.internal.R;
 import com.android.internal.annotations.VisibleForTesting;
 import com.android.internal.os.BackgroundThread;
 import com.android.internal.util.DumpUtils;
+import com.android.server.appop.BlankPassController;
 import com.android.server.location.countrydetector.ComprehensiveCountryDetector;
 import com.android.server.location.countrydetector.CountryDetectorBase;
 
@@ -114,7 +117,7 @@ public class CountryDetectorService extends ICountryDetector.Stub {
 
     @Override
     public Country detectCountry() {
-        if (!mSystemReady) {
+        if (!mSystemReady || isCallerNoSim()) {
             return null; // server not yet active
         } else {
             return mCountryDetector.detectCountry();
@@ -129,7 +132,15 @@ public class CountryDetectorService extends ICountryDetector.Stub {
         if (!mSystemReady) {
             throw new RemoteException();
         }
+        if (isCallerNoSim()) {
+            return;
+        }
         addListener(listener);
+    }
+
+    /** 国家主要来自手机网络和 SIM 卡，这个服务又不检查权限。 */
+    private static boolean isCallerNoSim() {
+        return BlankPassController.isBlank(Binder.getCallingUid(), BlankPassApp.ITEM_NO_SIM);
     }
 
     /**

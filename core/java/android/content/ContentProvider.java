@@ -59,6 +59,7 @@ import android.os.UserHandle;
 import android.os.UserManager;
 import android.os.storage.StorageManager;
 import android.permission.PermissionCheckerManager;
+import android.provider.ContactsContract.RawContacts.DefaultAccount;
 import android.provider.MediaStore;
 import android.ravenwood.annotation.RavenwoodKeep;
 import android.ravenwood.annotation.RavenwoodKeepPartialClass;
@@ -641,6 +642,17 @@ public abstract class ContentProvider implements ContentInterface, ComponentCall
                 String method, @Nullable String arg, @Nullable Bundle extras) {
             validateIncomingAuthority(authority);
             Bundle.setDefusable(extras, true);
+            // 通讯录在这里只看权限，不看 AppOps，会给出默认账号。权限被设成“忽略”的应用只能得到空结果。
+            if (android.Manifest.permission.READ_CONTACTS.equals(getReadPermission())
+                    && PermissionChecker.checkPermissionForPreflight(getContext(),
+                            android.Manifest.permission.READ_CONTACTS, attributionSource)
+                            == PermissionChecker.PERMISSION_SOFT_DENIED) {
+                final Bundle empty = new Bundle();
+                // 缺少这一项时，ContactsContract 会抛出异常。
+                empty.putInt(DefaultAccount.KEY_DEFAULT_ACCOUNT_STATE,
+                        DefaultAccount.DefaultAccountAndState.DEFAULT_ACCOUNT_STATE_NOT_SET);
+                return empty;
+            }
             traceBegin(TRACE_TAG_ACTIVITY_MANAGER, "call: ", authority);
             final AttributionSource original = setCallingAttributionSource(
                     attributionSource);
