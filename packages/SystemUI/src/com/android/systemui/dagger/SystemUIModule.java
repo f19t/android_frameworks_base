@@ -313,6 +313,7 @@ import javax.inject.Named;
         UtilModule.class,
         NoteTaskModule.class,
         WalletModule.class,
+        com.android.systemui.ext.volume.ExtVolumeStyleModule.class,
         LowLightModule.class,
         LowLightClockModule.class,
         PerDisplayRepositoriesModule.class,

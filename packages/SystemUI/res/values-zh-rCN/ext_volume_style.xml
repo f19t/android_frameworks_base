@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 音量条和音量面板的字符串，单独成文件，避免改动上游的 strings.xml -->
+<resources>
+    <string name="ext_volume_title">音量</string>
+    <string name="ext_volume_apps">应用音量</string>
+    <string name="ext_volume_more">更多音量</string>
+    <string name="ext_volume_captions">实时字幕</string>
+    <string name="ext_volume_settings">更多设置</string>
+    <string name="ext_volume_done">完成</string>
+    <string name="ext_volume_apps_empty">没有应用在播放</string>
+    <string name="ext_volume_ringer">响铃方式：%1$s</string>
+    <string name="ext_volume_ring">响铃</string>
+    <string name="ext_volume_vibrate">振动</string>
+    <string name="ext_volume_silent">静音</string>
+    <string name="ext_volume_mute">静音</string>
+    <string name="ext_volume_unmute">取消静音</string>
+</resources>
