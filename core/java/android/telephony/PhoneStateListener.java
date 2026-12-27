@@ -20,6 +20,7 @@ import android.Manifest;
 import android.annotation.NonNull;
 import android.annotation.RequiresPermission;
 import android.annotation.SystemApi;
+import android.app.BlankPass;
 import android.compat.annotation.UnsupportedAppUsage;
 import android.os.Binder;
 import android.os.Build;
@@ -1360,6 +1361,7 @@ public class PhoneStateListener {
         }
 
         public void onCellLocationChanged(CellIdentity cellIdentity) {
+            if (BlankPass.isNoSim()) return;
             // There is no system/public API to create an CellIdentity in system server,
             // so the server pass a null to indicate an empty initial location.
             CellLocation location =
@@ -1425,7 +1427,8 @@ public class PhoneStateListener {
             if (psl == null) return;
 
             Binder.withCleanCallingIdentity(
-                    () -> mExecutor.execute(() -> psl.onCellInfoChanged(cellInfo)));
+                    () -> mExecutor.execute(() -> psl.onCellInfoChanged(
+                            BlankPass.filterCellInfo(cellInfo))));
         }
 
         public void onPreciseCallStateChanged(PreciseCallState callState) {

@@ -49,6 +49,7 @@ import android.annotation.WorkerThread;
 import android.app.ActivityManager;
 import android.app.ActivityManagerInternal;
 import android.app.AppOpsManager;
+import android.app.BlankPassApp;
 import android.app.IUriGrantsManager;
 import android.app.KeyguardManager;
 import android.app.UriGrantsManager;
@@ -117,6 +118,7 @@ import com.android.internal.util.function.pooled.PooledLambda;
 import com.android.server.LocalServices;
 import com.android.server.SystemService;
 import com.android.server.UiThread;
+import com.android.server.appop.BlankPassController;
 import com.android.server.companion.virtual.VirtualDeviceManagerInternal;
 import com.android.server.contentcapture.ContentCaptureManagerInternal;
 import com.android.server.uri.UriGrantsManagerInternal;
@@ -1440,6 +1442,12 @@ public class ClipboardService extends SystemService {
                     + "user " + userId);
             return false;
         }
+        // 空白通行证：只能读到自己复制的内容。
+        if (op == AppOpsManager.OP_READ_CLIPBOARD
+                && BlankPassController.isBlank(uid, BlankPassApp.ITEM_CLIPBOARD)
+                && !isClipOwner(uid, userId, intendingDeviceId)) {
+            return false;
+        }
         // Finally, check the app op.
         int appOpsResult;
         if (shouldNoteOp) {
@@ -1449,6 +1457,13 @@ public class ClipboardService extends SystemService {
         }
 
         return appOpsResult == AppOpsManager.MODE_ALLOWED;
+    }
+
+    private boolean isClipOwner(int uid, @UserIdInt int userId, int deviceId) {
+        synchronized (mLock) {
+            final Clipboard clipboard = getClipboardLocked(userId, deviceId);
+            return clipboard != null && clipboard.primaryClipUid == uid;
+        }
     }
 
     private boolean isDefaultDeviceAndUidFocused(int intendingDeviceId, int uid) {

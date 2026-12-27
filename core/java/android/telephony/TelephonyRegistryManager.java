@@ -23,6 +23,7 @@ import android.annotation.RequiresFeature;
 import android.annotation.RequiresPermission;
 import android.annotation.SystemApi;
 import android.annotation.SystemService;
+import android.app.BlankPass;
 import android.compat.Compatibility;
 import android.compat.annotation.ChangeId;
 import android.compat.annotation.EnabledAfter;
@@ -1958,6 +1959,9 @@ public class TelephonyRegistryManager {
             public void onCarrierConfigChanged(int slotIndex, int subId, int carrierId,
                     int specificCarrierId) {
                 Log.d(TAG, "onCarrierConfigChanged call in ICarrierConfigChangeListener callback");
+                if (BlankPass.isNoSim()) {
+                    return;
+                }
                 final long identify = Binder.clearCallingIdentity();
                 try {
                     executor.execute(() -> listener.onCarrierConfigChanged(slotIndex, subId,

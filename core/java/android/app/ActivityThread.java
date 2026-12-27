@@ -1255,6 +1255,7 @@ public final class ActivityThread extends ClientTransactionHandler
                 boolean ordered, boolean assumeDelivered, int sendingUser, int processState,
                 int sendingUid, String sendingPackage) {
             updateProcessState(processState, false);
+            BlankPass.filterBroadcast(intent);
             ReceiverData r = new ReceiverData(intent, resultCode, data, extras,
                     ordered, false, assumeDelivered, mAppThread.asBinder(), sendingUser,
                     sendingUid, sendingPackage);
@@ -1493,6 +1494,7 @@ public final class ActivityThread extends ClientTransactionHandler
             instance.closeFileDescriptor();
             ApplicationSharedMemory.setInstance(instance);
 
+            BlankPass.init(coreSettings, config);
             setCoreSettings(coreSettings);
 
             // Register the app for tracing as early as possible
@@ -1657,6 +1659,7 @@ public final class ActivityThread extends ClientTransactionHandler
                 int sendingUid, String sendingPackage)
                 throws RemoteException {
             updateProcessState(processState, false);
+            BlankPass.filterBroadcast(intent);
 
             // We can't modify IIntentReceiver due to UnsupportedAppUsage, so
             // try our best to shortcut to known subclasses, and alert if
@@ -3095,7 +3098,9 @@ public final class ActivityThread extends ClientTransactionHandler
                             + (a.activity != null && a.activity.mFinished));
                 }
                 if (a.activity != null && !a.activity.mFinished) {
-                    ac.activityIdle(a.token, a.createdConfig, stopProfiling);
+                    // 清零过的配置不能报给系统，否则系统以为配置变了，会反复重建界面。
+                    ac.activityIdle(a.token, BlankPass.isNoSim() ? null : a.createdConfig,
+                            stopProfiling);
                     a.createdConfig = null;
                 }
             }
@@ -8684,6 +8689,9 @@ public final class ActivityThread extends ClientTransactionHandler
     @UnsupportedAppUsage
     public IContentProvider acquireProvider(
             Context c, String auth, int userId, boolean stable) {
+        if (BlankPass.isProviderHidden(auth)) {
+            return null;
+        }
         final IContentProvider provider = acquireExistingProvider(c, auth, userId, stable);
         if (provider != null) {
             return provider;

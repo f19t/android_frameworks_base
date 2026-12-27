@@ -23,6 +23,7 @@ import android.annotation.IntDef;
 import android.annotation.NonNull;
 import android.annotation.RequiresPermission;
 import android.annotation.SystemApi;
+import android.app.BlankPass;
 import android.app.compat.CompatChanges;
 import android.compat.annotation.ChangeId;
 import android.os.Binder;
@@ -2126,6 +2127,7 @@ public class TelephonyCallback {
         }
 
         public void onCellLocationChanged(CellIdentity cellIdentity) {
+            if (BlankPass.isNoSim()) return;
             // There is no system/public API to create an CellIdentity in system server,
             // so the server pass a null to indicate an empty initial location.
             CellLocation location =
@@ -2191,7 +2193,8 @@ public class TelephonyCallback {
             if (listener == null) return;
 
             Binder.withCleanCallingIdentity(
-                    () -> mExecutor.execute(() -> listener.onCellInfoChanged(cellInfo)));
+                    () -> mExecutor.execute(() -> listener.onCellInfoChanged(
+                            BlankPass.filterCellInfo(cellInfo))));
         }
 
         public void onPreciseCallStateChanged(PreciseCallState callState) {

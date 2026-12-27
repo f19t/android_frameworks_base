@@ -782,7 +782,8 @@ public final class TelephonyPermissions {
         if (permissions.length == 0) return;
         boolean isGranted = false;
         for (String perm : permissions) {
-            if (context.checkCallingOrSelfPermission(perm) == PERMISSION_GRANTED) {
+            if (context.checkCallingOrSelfPermission(perm) == PERMISSION_GRANTED
+                    && !isCallerIgnored(context, perm)) {
                 isGranted = true;
                 break;
             }
@@ -808,6 +809,35 @@ public final class TelephonyPermissions {
         b.append(" or carrier privileges. subId=" + subId + ", allowCarrierPrivilegeOnAnySub="
                 + allowCarrierPrivilegeOnAnySub);
         throw new SecurityException(b.toString());
+    }
+
+    /**
+     * 读手机号的几个新接口只查权限，不看 AppOps。持有权限但被设成“忽略”的调用者不能算有权限，否则会读到真实
+     * 号码。
+     */
+    private static boolean isCallerIgnored(Context context, String permission) {
+        final int uid = Binder.getCallingUid();
+        if (!Manifest.permission.READ_PHONE_NUMBERS.equals(permission) || isSystemOrPhone(uid)) {
+            return false;
+        }
+        // 应用查询自己时看到的是真实状态，要以本进程的身份去查。
+        final long identity = Binder.clearCallingIdentity();
+        try {
+            final String[] packages = context.getPackageManager().getPackagesForUid(uid);
+            if (packages == null || packages.length == 0) {
+                return false;
+            }
+            final AppOpsManager appOps = context.getSystemService(AppOpsManager.class);
+            for (String packageName : packages) {
+                if (appOps.unsafeCheckOpRawNoThrow(AppOpsManager.OPSTR_READ_PHONE_NUMBERS,
+                        uid, packageName) != AppOpsManager.MODE_IGNORED) {
+                    return false;
+                }
+            }
+            return true;
+        } finally {
+            Binder.restoreCallingIdentity(identity);
+        }
     }
 
     /**

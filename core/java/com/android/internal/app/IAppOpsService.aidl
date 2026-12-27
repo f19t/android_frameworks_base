@@ -18,6 +18,7 @@ package com.android.internal.app;
 
 import android.app.AppOpsManager;
 import android.app.AsyncNotedAppOp;
+import android.app.IBlankPassManager;
 import android.app.SyncNotedAppOp;
 import android.app.RuntimeAppOpAccessMessage;
 import android.content.AttributionSource;
@@ -165,4 +166,7 @@ interface IAppOpsService {
     ParceledListSlice<AppOpsManager.PackageOps> getPackagesForOpsForDevice(in int[] ops, String persistentDeviceId);
     oneway void noteOperationsInBatch(in Map batchedNoteOps);
     List<String> getPackagesWithNonDefaultUidMode(int op, int mode, int userId);
+
+    // 空白通行证，系统就绪前为 null。权限由返回的接口自己检查
+    @nullable IBlankPassManager getBlankPassManager();
 }

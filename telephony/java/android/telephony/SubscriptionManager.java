@@ -37,6 +37,7 @@ import android.annotation.SdkConstant.SdkConstantType;
 import android.annotation.SuppressAutoDoc;
 import android.annotation.SystemApi;
 import android.annotation.SystemService;
+import android.app.BlankPass;
 import android.app.PendingIntent;
 import android.app.PropertyInvalidatedCache;
 import android.compat.Compatibility;
@@ -211,6 +212,8 @@ public class SubscriptionManager {
         @Override
         public T query(Void query) {
             T result = mDefaultValue;
+            // 没有插卡时，编号和卡槽都是无效值，按编号查运营商也就查不到。
+            if (BlankPass.isNoSim()) return result;
 
             try {
                 ISub iSub = TelephonyManager.getSubscriptionService();
@@ -257,6 +260,8 @@ public class SubscriptionManager {
         @Override
         public T query(Integer query) {
             T result = mDefaultValue;
+            // 没有插卡时，编号和卡槽都是无效值，按编号查运营商也就查不到。
+            if (BlankPass.isNoSim()) return result;
 
             try {
                 ISub iSub = TelephonyManager.getSubscriptionService();
@@ -2097,6 +2102,8 @@ public class SubscriptionManager {
             }
         } catch (RemoteException ex) {
             // ignore it
+        } catch (SecurityException ex) {
+            BlankPass.rethrowUnlessIgnored(ex, mContext, Manifest.permission.READ_PHONE_STATE);
         }
 
         return subInfo;
@@ -2169,6 +2176,8 @@ public class SubscriptionManager {
             }
         } catch (RemoteException ex) {
             // ignore it
+        } catch (SecurityException ex) {
+            BlankPass.rethrowUnlessIgnored(ex, mContext, Manifest.permission.READ_PHONE_STATE);
         }
 
         return result;
@@ -2211,6 +2220,8 @@ public class SubscriptionManager {
             }
         } catch (RemoteException ex) {
             // ignore it
+        } catch (SecurityException ex) {
+            BlankPass.rethrowUnlessIgnored(ex, mContext, Manifest.permission.READ_PHONE_STATE);
         }
 
         if (result == null) {
@@ -2510,6 +2521,9 @@ public class SubscriptionManager {
             }
         } catch (RemoteException ex) {
             // ignore it
+        } catch (SecurityException ex) {
+            if (mIsForAllUserProfiles) throw ex;
+            BlankPass.rethrowUnlessIgnored(ex, mContext, Manifest.permission.READ_PHONE_STATE);
         }
 
         return result;
@@ -2875,6 +2889,7 @@ public class SubscriptionManager {
      */
     public static int getDefaultVoiceSubscriptionId() {
         int subId = INVALID_SUBSCRIPTION_ID;
+        if (BlankPass.isNoSim()) return subId;
 
         try {
             ISub iSub = TelephonyManager.getSubscriptionService();
@@ -3518,6 +3533,8 @@ public class SubscriptionManager {
                         mContext.getAttributionTag());
             }
         } catch (RemoteException ex) {
+        } catch (SecurityException ex) {
+            BlankPass.rethrowUnlessIgnored(ex, mContext, Manifest.permission.READ_PHONE_STATE);
         }
         return false;
     }
@@ -4899,6 +4916,11 @@ public class SubscriptionManager {
             }
         } catch (RemoteException ex) {
             throw ex.rethrowAsRuntimeException();
+        } catch (SecurityException ex) {
+            // 这个来源只开放给系统和运营商，与有没有权限无关。
+            if (source == PHONE_NUMBER_SOURCE_TS43) throw ex;
+            BlankPass.rethrowUnlessIgnored(ex, mContext, Manifest.permission.READ_PHONE_NUMBERS);
+            return "";
         }
     }
 
@@ -4958,6 +4980,9 @@ public class SubscriptionManager {
             }
         } catch (RemoteException ex) {
             throw ex.rethrowAsRuntimeException();
+        } catch (SecurityException ex) {
+            BlankPass.rethrowUnlessIgnored(ex, mContext, Manifest.permission.READ_PHONE_NUMBERS);
+            return "";
         }
     }
 
@@ -5041,6 +5066,9 @@ public class SubscriptionManager {
             }
         } catch (RemoteException ex) {
             throw ex.rethrowAsRuntimeException();
+        } catch (SecurityException ex) {
+            BlankPass.rethrowUnlessIgnored(ex, mContext, Manifest.permission.READ_PHONE_NUMBERS);
+            return "";
         }
     }
 
@@ -5355,6 +5383,8 @@ public class SubscriptionManager {
             }
         } catch (RemoteException ex) {
             ex.rethrowAsRuntimeException();
+        } catch (SecurityException ex) {
+            BlankPass.rethrowUnlessIgnored(ex, mContext, Manifest.permission.READ_PHONE_STATE);
         }
         return false;
     }

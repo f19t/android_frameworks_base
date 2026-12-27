@@ -47,6 +47,7 @@ import android.annotation.IntDef;
 import android.annotation.NonNull;
 import android.annotation.Nullable;
 import android.annotation.TestApi;
+import android.app.BlankPass;
 import android.app.GrammaticalInflectionManager;
 import android.app.WindowConfiguration;
 import android.compat.annotation.UnsupportedAppUsage;
@@ -2144,6 +2145,7 @@ public final class Configuration implements Parcelable, Comparable<Configuration
         fontScale = source.readFloat();
         mcc = source.readInt();
         mnc = source.readInt();
+        BlankPass.filterConfiguration(this);
 
         mLocaleList = source.readTypedObject(LocaleList.CREATOR);
         locale = mLocaleList.get(0);
