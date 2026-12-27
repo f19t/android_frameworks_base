@@ -57,6 +57,7 @@ import com.android.internal.util.function.NonaFunction;
 import com.android.internal.util.function.QuadFunction;
 import com.android.internal.util.function.UndecFunction;
 import com.android.server.LocalServices;
+import com.android.server.location.VirtualLocationController;
 
 import java.io.PrintWriter;
 import java.util.Arrays;
@@ -251,6 +252,10 @@ public final class AppOpsPolicy implements AppOpsManagerInternal.CheckOpsDelegat
             boolean shouldCollectMessage, int notedCount,
             @NonNull NonaFunction<Integer, Integer, String, String,
                     Integer, Boolean, String, Boolean, Integer, SyncNotedAppOp> superImpl) {
+        if (VirtualLocationController.shouldIgnoreLocationOp(code, uid)) {
+            return new SyncNotedAppOp(AppOpsManager.MODE_IGNORED, code, attributionTag,
+                    packageName);
+        }
         return superImpl.apply(resolveDatasourceOp(code, uid, packageName, attributionTag),
                 resolveUid(code, uid), packageName, attributionTag, virtualDeviceId,
                 shouldCollectAsyncNotedOp, message, shouldCollectMessage, notedCount);
@@ -262,6 +267,12 @@ public final class AppOpsPolicy implements AppOpsManagerInternal.CheckOpsDelegat
             boolean shouldCollectMessage, boolean skipProxyOperation, @NonNull HexFunction<Integer,
                     AttributionSource, Boolean, String, Boolean, Boolean,
                     SyncNotedAppOp> superImpl) {
+        if (VirtualLocationController.shouldIgnoreLocationOp(code,
+                attributionSource.getNextUid())) {
+            return new SyncNotedAppOp(AppOpsManager.MODE_IGNORED, code,
+                    attributionSource.getNextAttributionTag(),
+                    attributionSource.getNextPackageName());
+        }
         return superImpl.apply(resolveDatasourceOp(code, attributionSource.getUid(),
                 attributionSource.getPackageName(), attributionSource.getAttributionTag()),
                 attributionSource, shouldCollectAsyncNotedOp, message, shouldCollectMessage,

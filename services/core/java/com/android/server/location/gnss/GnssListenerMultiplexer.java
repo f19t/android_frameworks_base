@@ -36,6 +36,7 @@ import android.util.ArraySet;
 import com.android.internal.util.Preconditions;
 import com.android.server.FgThread;
 import com.android.server.LocalServices;
+import com.android.server.location.VirtualLocationController;
 import com.android.server.location.injector.AppForegroundHelper;
 import com.android.server.location.injector.Injector;
 import com.android.server.location.injector.LocationPermissionsHelper;
@@ -233,6 +234,9 @@ public abstract class GnssListenerMultiplexer<TRequest, TListener extends IInter
                 }
             };
 
+    // 虚拟定位的名单改动后，重新判断要不要给应用发卫星数据
+    private final Runnable mVirtualLocationListener = () -> updateRegistrations(r -> true);
+
     protected GnssListenerMultiplexer(Injector injector) {
         mUserInfoHelper = injector.getUserInfoHelper();
         mSettingsHelper = injector.getSettingsHelper();
@@ -301,7 +305,8 @@ public abstract class GnssListenerMultiplexer<TRequest, TListener extends IInter
         }
 
         CallerIdentity identity = registration.getIdentity();
-        return registration.isPermitted()
+        return !VirtualLocationController.isVirtual(identity.getUid())
+                && registration.isPermitted()
                 && (registration.isForeground() || isBackgroundRestrictionExempt(identity))
                 && isActive(identity);
     }
@@ -373,6 +378,7 @@ public abstract class GnssListenerMultiplexer<TRequest, TListener extends IInter
         mLocationPermissionsHelper.addListener(mLocationPermissionsListener);
         mAppForegroundHelper.addListener(mAppForegroundChangedListener);
         mPackageResetHelper.register(mPackageResetResponder);
+        VirtualLocationController.addListener(mVirtualLocationListener);
     }
 
     @Override
@@ -391,6 +397,7 @@ public abstract class GnssListenerMultiplexer<TRequest, TListener extends IInter
         mLocationPermissionsHelper.removeListener(mLocationPermissionsListener);
         mAppForegroundHelper.removeListener(mAppForegroundChangedListener);
         mPackageResetHelper.unregister(mPackageResetResponder);
+        VirtualLocationController.removeListener(mVirtualLocationListener);
     }
 
     private void onUserChanged(int userId, int change) {

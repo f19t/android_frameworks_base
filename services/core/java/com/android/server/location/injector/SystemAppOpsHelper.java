@@ -23,6 +23,7 @@ import android.os.Binder;
 
 import com.android.internal.util.Preconditions;
 import com.android.server.FgThread;
+import com.android.server.location.VirtualLocationController;
 
 import java.util.Objects;
 
@@ -127,6 +128,7 @@ public class SystemAppOpsHelper extends AppOpsHelper {
         Preconditions.checkState(mAppOps != null);
 
         final long identity = Binder.clearCallingIdentity();
+        VirtualLocationController.setLocationServiceCheck(true);
         try {
             return mAppOps.noteOpNoThrow(
                     appOp,
@@ -135,6 +137,7 @@ public class SystemAppOpsHelper extends AppOpsHelper {
                     callerIdentity.getAttributionTag(),
                     callerIdentity.getListenerId()) == AppOpsManager.MODE_ALLOWED;
         } finally {
+            VirtualLocationController.setLocationServiceCheck(false);
             Binder.restoreCallingIdentity(identity);
         }
     }
