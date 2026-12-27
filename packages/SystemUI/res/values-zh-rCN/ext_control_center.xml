@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 控制中心的字符串，单独成文件，避免改动上游的 strings.xml -->
+<resources xmlns:xliff="urn:oasis:names:tc:xliff:document:1.2">
+    <string name="ext_cc_no_media">未在播放</string>
+    <string name="ext_cc_previous">上一首</string>
+    <string name="ext_cc_next">下一首</string>
+    <string name="ext_cc_play">播放</string>
+    <string name="ext_cc_pause">暂停</string>
+    <string name="ext_cc_brightness">亮度</string>
+    <string name="ext_cc_volume">媒体音量</string>
+    <string name="ext_cc_devices">我的设备</string>
+    <string name="ext_cc_devices_none">未连接</string>
+    <string name="ext_cc_ring">响铃</string>
+    <string name="ext_cc_vibrate">振动</string>
+    <string name="ext_cc_silent">静音</string>
+    <string name="ext_cc_edit">编辑</string>
+    <string name="ext_cc_settings">设置</string>
+    <string name="ext_cc_devices_connected"><xliff:g id="count" example="2">%1$d</xliff:g> 个已连接</string>
+</resources>

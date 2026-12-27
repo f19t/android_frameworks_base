@@ -121,6 +121,9 @@ import com.android.systemui.compose.modifiers.sysUiResTagContainer
 import com.android.systemui.compose.modifiers.sysuiResTag
 import com.android.systemui.dagger.qualifiers.Background
 import com.android.systemui.dump.DumpManager
+import com.android.systemui.ext.controlcenter.ControlCenter
+import com.android.systemui.ext.controlcenter.ControlCenterViewModel
+import com.android.systemui.ext.controlcenter.ui.ControlCenterContent
 import com.android.systemui.initOnBackPressedDispatcherOwner
 import com.android.systemui.keyboard.shortcut.ui.composable.InteractionsConfig
 import com.android.systemui.keyboard.shortcut.ui.composable.ProvideShortcutHelperIndication
@@ -186,6 +189,7 @@ constructor(
     private val dumpManager: DumpManager,
     @Background private val backgroundDispatcher: CoroutineDispatcher,
     @ShadeDisplayAware private val configurationController: ConfigurationController,
+    private val controlCenterViewModel: ControlCenterViewModel,
 ) : LifecycleFragment(), QS, Dumpable {
 
     private val scrollListener = MutableStateFlow<QS.ScrollListener?>(null)
@@ -768,7 +772,7 @@ constructor(
                         BrightnessSlider(viewModel, layoutState)
                     }
                 }
-                if (viewModel.isQsEnabled) {
+                if (viewModel.isQsEnabled && !ControlCenter.enabled) {
                     Box(
                         modifier =
                             Modifier.collapseExpandSemanticAction(
@@ -794,7 +798,8 @@ constructor(
     @Composable
     private fun ContentScope.QuickSettingsElement(modifier: Modifier = Modifier) {
         val qqsPadding = viewModel.qqsHeaderHeight
-        val qsExtraPadding = dimensionResource(R.dimen.qs_panel_padding_top)
+        val qsExtraPadding =
+            if (ControlCenter.enabled) 0.dp else dimensionResource(R.dimen.qs_panel_padding_top)
         Column(
             modifier =
                 modifier.collapseExpandSemanticAction(
@@ -802,7 +807,11 @@ constructor(
                 )
         ) {
             if (viewModel.isQsEnabled) {
-                Element(Elements.QuickSettingsContent, modifier = Modifier.weight(1f)) {
+                Element(
+                    if (ControlCenter.enabled) ControlCenter.ContentKey
+                    else Elements.QuickSettingsContent,
+                    modifier = Modifier.weight(1f),
+                ) {
                     // scrollState never changes
                     LaunchedEffect(Unit) {
                         snapshotFlow { viewModel.isQsFullyCollapsed }
@@ -901,6 +910,17 @@ constructor(
                                         end = qsHorizontalMargin(),
                                     )
                         ) {
+                            if (ControlCenter.enabled) {
+                                ControlCenterContent(
+                                    viewModel = controlCenterViewModel,
+                                    containerViewModel = containerViewModel,
+                                    footerViewModel = viewModel.footerActionsViewModel,
+                                    showBrightness = viewModel.isBrightnessSliderVisible,
+                                    progress = { viewModel.expansionState.progress },
+                                    listening = isListening,
+                                )
+                                return@Box
+                            }
                             QuickSettingsLayout(
                                 brightness =
                                     if (viewModel.isBrightnessSliderVisible) {
@@ -920,7 +940,9 @@ constructor(
                         Elements.FooterActions,
                         Modifier.sysuiResTag(ResIdTags.qsFooterActions),
                     ) {
-                        FooterActions(viewModel = viewModel.footerActionsViewModel)
+                        if (!ControlCenter.enabled) {
+                            FooterActions(viewModel = viewModel.footerActionsViewModel)
+                        }
                     }
                 }
             }

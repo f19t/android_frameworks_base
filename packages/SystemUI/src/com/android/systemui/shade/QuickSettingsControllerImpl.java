@@ -77,6 +77,7 @@ import com.android.systemui.dagger.qualifiers.Default;
 import com.android.systemui.deviceentry.domain.interactor.DeviceEntryFaceAuthInteractor;
 import com.android.systemui.display.dagger.ReferenceSysUIDisplaySubcomponent;
 import com.android.systemui.dump.DumpManager;
+import com.android.systemui.ext.controlcenter.ControlCenter;
 import com.android.systemui.fragments.FragmentHostManager;
 import com.android.systemui.media.controls.domain.pipeline.MediaDataManager;
 import com.android.systemui.media.controls.ui.controller.MediaHierarchyManager;
@@ -646,6 +647,7 @@ public class QuickSettingsControllerImpl implements QuickSettingsController, Dum
                 showQsOverride = mQs.getView().isLayoutRtl() ? w - region < x : x < region;
                 break;
         }
+        showQsOverride |= ControlCenter.opensQuickSettings(event, mQs.getView());
         showQsOverride &= mBarState == StatusBarState.SHADE;
 
         return twoFingerDrag || showQsOverride || stylusButtonClickDrag || mouseButtonClickDrag;
@@ -1141,7 +1143,8 @@ public class QuickSettingsControllerImpl implements QuickSettingsController, Dum
                 ? getLockscreenShadeDragProgress()
                 : mShadeExpandedFraction;
         mShadeHeaderController.setShadeExpandedFraction(shadeExpandedFraction);
-        mShadeHeaderController.setQsExpandedFraction(qsExpansionFraction);
+        mShadeHeaderController.setQsExpandedFraction(
+                ControlCenter.updateHeader(mPanelView, qsExpansionFraction));
         mShadeHeaderController.setQsVisible(mVisible);
 
         // Update the light bar
