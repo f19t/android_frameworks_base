@@ -1,0 +1,169 @@
+/*
+ * Copyright (C) 2026 f19t
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *      http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
+package com.android.systemui.ext.ui
+
+import android.view.HapticFeedbackConstants
+import androidx.compose.animation.core.Animatable
+import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.awaitVerticalTouchSlopOrCancellation
+import androidx.compose.foundation.gestures.verticalDrag
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.progressSemantics
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.positionChange
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.disabled
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.setProgress
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+
+/**
+ * 竖滑块，用于亮度和音量。
+ *
+ * 按住后上下拖动，值按移动的距离变化，点一下不会跳到手指的位置，避免误触。[value] 从 0 到 1。
+ *
+ * @param steps 两端之间还有几级，0 表示连续。读屏软件每次调一级，级数少的音量不设置就调不动。
+ * @param icon 图标，参数是应当使用的颜色。
+ * @param onChange 拖动过程中连续调用。
+ * @param onFinished 松手时调用一次。
+ * @param onBlocked 不为空时不能调节，拖动或点击时调用，用来说明原因。
+ */
+@Composable
+fun VerticalSlider(
+    value: Float,
+    label: String,
+    onChange: (Float) -> Unit,
+    onFinished: (Float) -> Unit,
+    modifier: Modifier = Modifier,
+    radius: Dp = 40.dp,
+    steps: Int = 0,
+    onBlocked: (() -> Unit)? = null,
+    icon: @Composable (Color) -> Unit,
+) {
+    val colors = ExtColors.current
+    val view = LocalView.current
+    val scope = rememberCoroutineScope()
+    val shown = remember { Animatable(value) }
+    var dragging by remember { mutableStateOf(false) }
+    val currentOnChange by rememberUpdatedState(onChange)
+    val currentOnFinished by rememberUpdatedState(onFinished)
+    val currentOnBlocked by rememberUpdatedState(onBlocked)
+
+    var settling by remember { mutableStateOf(false) }
+    // 拖动时以手指为准。系统回传的值会慢一步，松手后稍等再跟随，免得先弹回旧的位置
+    LaunchedEffect(value, dragging) {
+        if (dragging) {
+            settling = true
+            return@LaunchedEffect
+        }
+        if (settling) {
+            delay(SETTLE_MS)
+            settling = false
+        }
+        shown.animateTo(value, ExtMotion.control())
+    }
+
+    Box(
+        modifier
+            .extPressScale()
+            .progressSemantics(value, 0f..1f, steps)
+            .semantics {
+                contentDescription = label
+                if (onBlocked != null) disabled()
+                setProgress { target ->
+                    if (currentOnBlocked != null) return@setProgress false
+                    val new = target.coerceIn(0f, 1f)
+                    currentOnChange(new)
+                    currentOnFinished(new)
+                    true
+                }
+            }
+            .pointerInput(Unit) {
+                awaitEachGesture {
+                    val down = awaitFirstDown(requireUnconsumed = false)
+                    down.consume()
+                    // 面板会拦截上下滑动用来收起，手指落在滑块上时不让它拦截
+                    view.parent?.requestDisallowInterceptTouchEvent(true)
+                    val start = awaitVerticalTouchSlopOrCancellation(down.id) { c, _ -> c.consume() }
+                    val blocked = currentOnBlocked
+                    if (blocked != null) {
+                        blocked()
+                        return@awaitEachGesture
+                    }
+                    if (start == null) return@awaitEachGesture
+                    var position = shown.value
+                    dragging = true
+                    try {
+                        verticalDrag(start.id) { change ->
+                            val old = position
+                            position =
+                                (old - change.positionChange().y / size.height).coerceIn(0f, 1f)
+                            change.consume()
+                            if (position == old) return@verticalDrag
+                            if (position == 0f || position == 1f) {
+                                view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                            }
+                            scope.launch { shown.snapTo(position) }
+                            currentOnChange(position)
+                        }
+                        currentOnFinished(position)
+                    } finally {
+                        dragging = false
+                    }
+                }
+            }
+            .clip(RoundedCornerShape(radius))
+            .background(colors.glass)
+            .drawBehind {
+                val height = size.height * shown.value.coerceIn(0f, 1f)
+                drawRect(colors.accent, Offset(0f, size.height - height), Size(size.width, height))
+            },
+        contentAlignment = Alignment.BottomCenter,
+    ) {
+        Box(Modifier.padding(bottom = ICON_BOTTOM)) {
+            // 图标落在已填充的部分时改成白色
+            icon(if (shown.value > COVERED) Color.White else colors.text)
+        }
+    }
+}
+
+private val ICON_BOTTOM = 18.dp
+private const val COVERED = 0.18f
+private const val SETTLE_MS = 100L

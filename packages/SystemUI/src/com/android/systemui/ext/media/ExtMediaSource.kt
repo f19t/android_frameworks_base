@@ -17,6 +17,7 @@
 package com.android.systemui.ext.media
 
 import android.content.Context
+import android.graphics.drawable.Drawable
 import android.graphics.drawable.Icon
 import android.media.MediaMetadata
 import android.media.session.MediaController
@@ -39,6 +40,7 @@ import dagger.Module
 import dagger.multibindings.ClassKey
 import dagger.multibindings.IntoMap
 import javax.inject.Inject
+import kotlin.math.roundToInt
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -151,7 +153,7 @@ constructor(
         if (icon !== artworkIcon) {
             artworkBitmap =
                 try {
-                    icon.loadDrawable(context)?.toBitmap(ARTWORK_PX, ARTWORK_PX)?.asImageBitmap()
+                    icon.loadDrawable(context)?.toArtwork()
                 } catch (e: RuntimeException) {
                     // 封面由应用提供，可能损坏
                     Log.w(TAG, "读取封面失败", e)
@@ -160,6 +162,16 @@ constructor(
             artworkIcon = icon
         }
         return artworkBitmap
+    }
+
+    /** 按原比例缩小，视频的封面多半不是正方形，由界面裁剪。 */
+    private fun Drawable.toArtwork(): ImageBitmap {
+        val shorter = minOf(intrinsicWidth, intrinsicHeight)
+        if (shorter <= 0) return toBitmap(ARTWORK_PX, ARTWORK_PX).asImageBitmap()
+        val scale = minOf(1f, ARTWORK_PX.toFloat() / shorter)
+        val width = (intrinsicWidth * scale).roundToInt().coerceAtLeast(1)
+        val height = (intrinsicHeight * scale).roundToInt().coerceAtLeast(1)
+        return toBitmap(width, height).asImageBitmap()
     }
 
     private companion object {
