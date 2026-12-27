@@ -554,6 +554,7 @@ import com.android.server.wm.ActivityMetricsLaunchObserver;
 import com.android.server.wm.ActivityServiceConnectionsHolder;
 import com.android.server.wm.ActivityTaskManagerInternal;
 import com.android.server.wm.ActivityTaskManagerService;
+import com.android.server.wm.AdGuardController;
 import com.android.server.wm.WindowManagerInternal;
 import com.android.server.wm.WindowManagerService;
 import com.android.server.wm.WindowProcessController;
@@ -5469,11 +5470,12 @@ public class ActivityManagerService extends IActivityManager.Stub
                         preBindInfo.configuration,
                         app.getCompat(),
                         getCommonServicesLocked(app.isolated),
-                        // 隔离进程和 SDK 沙盒有自己的 uid，按所属的应用算。
-                        BlankPassController.addAppSettings(Process.isSdkSandboxUid(app.uid)
-                                        ? Process.getAppUidForSdkSandboxUid(app.uid)
-                                        : app.info.uid,
-                                mCoreSettingsObserver.getCoreSettings(app.userId)),
+                        // 隔离进程和 SDK 沙盒有自己的 uid，按所属的应用算。广告拦截只用于应用自己的进程。
+                        AdGuardController.addAppSettings(app.uid,
+                                BlankPassController.addAppSettings(Process.isSdkSandboxUid(app.uid)
+                                                ? Process.getAppUidForSdkSandboxUid(app.uid)
+                                                : app.info.uid,
+                                        mCoreSettingsObserver.getCoreSettings(app.userId))),
                         buildSerial,
                         autofillOptions,
                         contentCaptureOptions,

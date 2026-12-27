@@ -212,6 +212,7 @@ import android.util.SparseArray;
 import android.util.SuperNotCalledException;
 import android.util.UtilConfig;
 import android.util.proto.ProtoOutputStream;
+import android.view.AdGuard;
 import android.view.Choreographer;
 import android.view.Display;
 import android.view.SurfaceControl;
@@ -1495,6 +1496,7 @@ public final class ActivityThread extends ClientTransactionHandler
             ApplicationSharedMemory.setInstance(instance);
 
             BlankPass.init(coreSettings, config);
+            AdGuard.init(coreSettings);
             setCoreSettings(coreSettings);
 
             // Register the app for tracing as early as possible

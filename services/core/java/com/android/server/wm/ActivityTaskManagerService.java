@@ -163,6 +163,7 @@ import android.app.HandoffActivityParams;
 import android.app.IActivityClientController;
 import android.app.IActivityController;
 import android.app.IActivityTaskManager;
+import android.app.IAdGuardManager;
 import android.app.IAppTask;
 import android.app.IApplicationThread;
 import android.app.IAssistDataReceiver;
@@ -914,6 +915,7 @@ public class ActivityTaskManagerService extends IActivityTaskManager.Stub {
                     GrammaticalInflectionManagerInternal.class);
             mPackageUpdateManager.onSystemReady();
         }
+        AdGuardController.start(this);
     }
 
     public void onInitPowerManagement() {
@@ -6616,6 +6618,11 @@ public class ActivityTaskManagerService extends IActivityTaskManager.Stub {
             return mTaskSupervisor.getActivityMetricsLogger().getDestinationPackage(
                     originalPackageName);
         }
+    }
+
+    @Override
+    public IAdGuardManager getAdGuardManager() {
+        return AdGuardController.getInstance();
     }
 
     final class H extends Handler {

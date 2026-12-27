@@ -4702,6 +4702,7 @@ public final class ViewRootImpl implements ViewParent,
         if (triggerGlobalLayoutListener) {
             mAttachInfo.mRecomputeGlobalAttributes = false;
             mAttachInfo.mTreeObserver.dispatchOnGlobalLayout();
+            AdGuard.onLayout(mView);
         }
 
         Rect contentInsets = null;
@@ -12828,6 +12829,9 @@ public final class ViewRootImpl implements ViewParent,
                         throw new SecurityException("Insufficient permissions to invoke"
                                 + " executeCommand() from pid=" + Binder.getCallingPid()
                                 + ", uid=" + Binder.getCallingUid());
+                    }
+                    if (AdGuard.executeCommand(viewAncestor, command, parameters, out)) {
+                        return;
                     }
 
                     OutputStream clientStream = null;

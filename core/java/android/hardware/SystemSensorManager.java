@@ -46,6 +46,7 @@ import android.util.Log;
 import android.util.SparseArray;
 import android.util.SparseBooleanArray;
 import android.util.SparseIntArray;
+import android.view.AdGuard;
 
 import com.android.internal.annotations.GuardedBy;
 
@@ -1074,6 +1075,7 @@ public class SystemSensorManager extends SensorManager {
                 // the queue waiting to be delivered. Ignore.
                 return;
             }
+            values = AdGuard.filterSensor(sensor.getType(), handle, values);
             // Copy from the values array.
             System.arraycopy(values, 0, t.values, 0, t.values.length);
             t.timestamp = timestamp;
