@@ -123,6 +123,7 @@ import android.util.Slog;
 import android.util.SparseArray;
 import android.util.SuperNotCalledException;
 import android.view.ActionMode;
+import android.view.AdGuard;
 import android.view.Choreographer;
 import android.view.ContextMenu;
 import android.view.ContextMenu.ContextMenuInfo;
@@ -1619,6 +1620,7 @@ public class Activity extends ContextThemeWrapper
     }
 
     private void dispatchActivityStarted() {
+        AdGuard.onActivityStarted(this);
         getApplication().dispatchActivityStarted(this);
         Object[] callbacks = collectActivityLifecycleCallbacks();
         if (callbacks != null) {
@@ -1650,6 +1652,7 @@ public class Activity extends ContextThemeWrapper
     }
 
     private void dispatchActivityResumed() {
+        AdGuard.onActivityResumed(this);
         getApplication().dispatchActivityResumed(this);
         Object[] callbacks = collectActivityLifecycleCallbacks();
         if (callbacks != null) {
@@ -1692,6 +1695,7 @@ public class Activity extends ContextThemeWrapper
     }
 
     private void dispatchActivityPaused() {
+        AdGuard.onActivityPaused(this);
         Object[] callbacks = collectActivityLifecycleCallbacks();
         if (callbacks != null) {
             for (int i = callbacks.length - 1; i >= 0; i--) {
@@ -1722,6 +1726,7 @@ public class Activity extends ContextThemeWrapper
     }
 
     private void dispatchActivityStopped() {
+        AdGuard.onActivityStopped(this);
         Object[] callbacks = collectActivityLifecycleCallbacks();
         if (callbacks != null) {
             for (int i = callbacks.length - 1; i >= 0; i--) {

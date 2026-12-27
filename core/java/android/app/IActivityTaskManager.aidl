@@ -22,6 +22,7 @@ import android.app.ApplicationErrorReport;
 import android.app.ContentProviderHolder;
 import android.app.GrantedUriPermission;
 import android.app.HandoffActivityData;
+import android.app.IAdGuardManager;
 import android.app.IApplicationThread;
 import android.app.IActivityClientController;
 import android.app.IActivityController;
@@ -438,4 +439,7 @@ interface IActivityTaskManager {
      * {@code originalPackageName} if no redirection is found.
      */
     String getDestinationPackage(in String originalPackageName);
+
+    /** 广告拦截，系统还没有就绪时为 null。 */
+    @nullable IAdGuardManager getAdGuardManager();
 }

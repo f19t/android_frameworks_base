@@ -1350,6 +1350,9 @@ class ActivityStarter {
         abort |= sourceRecord != null && sourceRecord.getTaskFragment() != null
                 && sourceRecord.getTaskFragment().shouldAbortActivityLaunchOnFinishingTf(
                         sourceRecord);
+        abort = abort || AdGuardController.shouldAbortStart(callingUid, realCallingUid,
+                callingPackage, callingFeatureId, intent, resolvedType, aInfo, userId,
+                resultRecord != null);
 
         if (intentCreatorUid != Request.DEFAULT_INTENT_CREATOR_UID) {
             try {
