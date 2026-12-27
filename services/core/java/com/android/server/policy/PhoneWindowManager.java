@@ -819,6 +819,8 @@ public class PhoneWindowManager implements WindowManagerPolicy {
     private boolean mLongSwipeDown;
     private CameraAvailbilityListener mCameraAvailabilityListener;
     private ScreenshotHelper mScreenshotHelper;
+    // 三指下滑截图。在 systemReady() 中创建，PowerManager 的 Notifier 线程也会读取。
+    private volatile ThreeFingerScreenshot mThreeFingerScreenshot;
 
     private class PolicyHandler extends Handler {
 
@@ -6048,6 +6050,9 @@ public class PhoneWindowManager implements WindowManagerPolicy {
                 // and then updates our own bookkeeping based on the now-
                 // current user.
                 mSettingsObserver.onChange(false);
+                if (mThreeFingerScreenshot != null) {
+                    mThreeFingerScreenshot.onUserSwitched();
+                }
                 mDefaultDisplayRotation.onUserSwitch();
                 mWindowManagerFuncs.onUserSwitched();
             }
@@ -6226,6 +6231,9 @@ public class PhoneWindowManager implements WindowManagerPolicy {
         if (mDisplayFoldController != null) {
             mDisplayFoldController.finishedGoingToSleep();
         }
+        if (mThreeFingerScreenshot != null) {
+            mThreeFingerScreenshot.onAwakeChanged();
+        }
         mPowerButtonLaunchGestureTriggeredDuringGoingToSleep = false;
         mPowerButtonLaunchGestureTriggered = false;
     }
@@ -6289,6 +6297,9 @@ public class PhoneWindowManager implements WindowManagerPolicy {
         mKeyguardDelegate.onFinishedWakingUp();
         if (mDisplayFoldController != null) {
             mDisplayFoldController.finishedWakingUp();
+        }
+        if (mThreeFingerScreenshot != null) {
+            mThreeFingerScreenshot.onAwakeChanged();
         }
     }
 
@@ -6730,6 +6741,14 @@ public class PhoneWindowManager implements WindowManagerPolicy {
             int dockMode = mDockObserverInternal.getActualDockState();
             mDefaultDisplayPolicy.setDockMode(dockMode);
         }
+
+        mThreeFingerScreenshot = new ThreeFingerScreenshot(mContext, mHandler,
+                () -> mDefaultDisplayPolicy.isAwake(), () -> {
+                    takeScreenshot(TAKE_SCREENSHOT_FULLSCREEN, SCREENSHOT_KEY_OTHER);
+                    performHapticFeedback(HapticFeedbackConstants.LONG_PRESS,
+                            "Three Finger Screenshot");
+                });
+        mThreeFingerScreenshot.start();
 
         readCameraLensCoverState();
         updateUiMode();
