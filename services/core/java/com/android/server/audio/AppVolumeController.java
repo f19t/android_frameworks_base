@@ -21,6 +21,7 @@ import android.database.ContentObserver;
 import android.media.AppVolume;
 import android.media.AudioPlaybackConfiguration;
 import android.os.Handler;
+import android.os.SystemProperties;
 import android.os.UserHandle;
 import android.provider.Settings;
 import android.util.Slog;
@@ -94,6 +95,8 @@ final class AppVolumeController {
         mContentResolver = contentResolver;
         mSettings = settings;
         mHandler = handler;
+        // 告诉设置 App 系统里有这个功能，否则它的开关是灰的。
+        SystemProperties.set("sys." + KEY_APP_VOLUME, "1");
         final ContentObserver observer = new ContentObserver(handler) {
             @Override
             public void onChange(boolean selfChange) {
