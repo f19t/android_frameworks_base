@@ -162,6 +162,7 @@ import android.hardware.hdmi.HdmiTvClient;
 import android.hardware.input.InputManager;
 import android.hardware.usb.UsbManager;
 import android.hidl.manager.V1_0.IServiceManager;
+import android.media.AppVolume;
 import android.media.AudioAttributes;
 import android.media.AudioAttributes.AttributeSystemUsage;
 import android.media.AudioDescriptor;
@@ -1980,6 +1981,7 @@ public class AudioService extends IAudioService.Stub
      */
     private void initExternalEventReceivers() {
         mSettingsObserver = new SettingsObserver();
+        mPlaybackMonitor.mAppVolumeController.start(mContentResolver, mSettings, mAudioHandler);
 
         // Register for device connection intent broadcasts.
         IntentFilter intentFilter =
@@ -12403,6 +12405,7 @@ public class AudioService extends IAudioService.Stub
 
                 // load volume settings for new user
                 readAudioSettings(true /*userSwitch*/);
+                mPlaybackMonitor.mAppVolumeController.onUserSwitched();
                 // preserve STREAM_MUSIC volume from one user to the next.
                 sendMsg(mAudioHandler,
                         MSG_SET_ALL_VOLUMES,
@@ -16177,6 +16180,20 @@ public class AudioService extends IAudioService.Stub
 
     public void releasePlayer(int piid) {
         mPlaybackMonitor.releasePlayer(piid, Binder.getCallingUid());
+    }
+
+    @Override
+    @android.annotation.EnforcePermission(MODIFY_AUDIO_ROUTING)
+    public List<AppVolume> getAppVolumes() {
+        super.getAppVolumes_enforcePermission();
+        return mPlaybackMonitor.mAppVolumeController.getAppVolumes();
+    }
+
+    @Override
+    @android.annotation.EnforcePermission(MODIFY_AUDIO_ROUTING)
+    public void setAppVolume(int uid, float volume) {
+        super.setAppVolume_enforcePermission();
+        mPlaybackMonitor.mAppVolumeController.setAppVolume(uid, volume);
     }
 
     /**

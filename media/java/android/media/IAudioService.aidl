@@ -22,6 +22,7 @@ import android.content.AttributionSource;
 import android.media.audio.IAudioModeSession;
 import android.media.audio.IAudioModeSessionCallback;
 import android.media.audio.AudioModeSessionRequest;
+import android.media.AppVolume;
 import android.media.AudioAttributes;
 import android.media.AudioDeviceAttributes;
 import android.media.AudioFormat;
@@ -892,4 +893,10 @@ interface IAudioService {
     @EnforcePermission("MODIFY_PHONE_STATE")
     IAudioModeSession createAudioModeSession(in AudioModeSessionRequest request,
             in IAudioModeSessionCallback callback);
+
+    @EnforcePermission("MODIFY_AUDIO_ROUTING")
+    List<AppVolume> getAppVolumes();
+
+    @EnforcePermission("MODIFY_AUDIO_ROUTING")
+    void setAppVolume(int uid, float volume);
 }

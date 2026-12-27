@@ -24,6 +24,7 @@ import com.android.systemui.plugins.activityStarter
 import com.android.systemui.statusbar.phone.systemUIDialogFactory
 import com.android.systemui.util.mockito.mock
 import com.android.systemui.volume.VolumePanelDialogManager
+import com.android.systemui.volume.appvolume.ui.viewmodel.AppVolumePanelViewModel
 import com.android.systemui.volume.dialog.domain.interactor.expandedAudioTileDetailsFeatureInteractor
 import com.android.systemui.volume.panel.domain.interactor.volumePanelGlobalStateInteractor
 import com.android.systemui.volume.panel.ui.viewmodel.volumePanelViewModelFactory
@@ -40,5 +41,6 @@ val Kosmos.volumeNavigator by
             uiEventLoggerFake,
             volumePanelGlobalStateInteractor,
             expandedAudioTileDetailsFeatureInteractor,
+            mock<AppVolumePanelViewModel.Factory> { /* Unsupported and unused */ },
         )
     }
