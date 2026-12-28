@@ -77,6 +77,12 @@ object NotificationStyle {
     /** 横幅通知、锁屏通知，以及系统停用模糊时的卡片，不透明。 */
     @JvmStatic fun opaqueCardColor(context: Context): Int = colors(context).sheet.toArgb()
 
+    /** 统一主文字色，保证在各种模糊壁纸上都清晰可读。 */
+    @JvmStatic fun textColor(context: Context): Int = colors(context).text.toArgb()
+
+    /** 次要文字色。 */
+    @JvmStatic fun secondaryTextColor(context: Context): Int = colors(context).textSecondary.toArgb()
+
     /** 面板的底色。系统停用模糊时提高不透明度，保证文字清楚。 */
     fun panelColor(context: Context, blurSupported: Boolean): Int {
         val color: Color = colors(context).panel

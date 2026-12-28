@@ -25,6 +25,7 @@ import android.widget.TextView
 import com.android.systemui.animation.LaunchableView
 import com.android.systemui.animation.LaunchableViewDelegate
 import com.android.systemui.common.shared.model.Icon
+import com.android.systemui.ext.notification.NotificationStyle
 import com.android.systemui.res.R
 import com.android.systemui.statusbar.notification.emptyshade.ui.shared.flag.ShowIconInEmptyShade
 import com.android.systemui.statusbar.notification.row.StackScrollerDecorView
@@ -85,8 +86,10 @@ class EmptyShadeIconView @JvmOverloads constructor(context: Context, attrs: Attr
 
     /** Update view color. */
     fun setContentColor(@ColorInt color: Int) {
-        textView.setTextColor(color)
-        iconView.setColorFilter(color)
+        val resolved =
+            if (NotificationStyle.enabled) NotificationStyle.textColor(context) else color
+        textView.setTextColor(resolved)
+        iconView.setColorFilter(resolved)
     }
 
     public override fun createExpandableViewState(): ExpandableViewState {

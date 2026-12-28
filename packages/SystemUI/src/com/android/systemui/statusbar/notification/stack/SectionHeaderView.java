@@ -32,6 +32,7 @@ import android.widget.TextView;
 
 import androidx.core.view.ViewCompat;
 
+import com.android.systemui.ext.notification.NotificationStyle;
 import com.android.systemui.res.R;
 import com.android.systemui.statusbar.notification.row.StackScrollerDecorView;
 
@@ -145,6 +146,12 @@ public class SectionHeaderView extends StackScrollerDecorView {
     }
 
     void setForegroundColors(@ColorInt int onSurface, @ColorInt int onSurfaceVariant) {
+        if (NotificationStyle.getEnabled()) {
+            int color = NotificationStyle.textColor(getContext());
+            mLabelView.setTextColor(color);
+            mClearAllButton.setImageTintList(ColorStateList.valueOf(color));
+            return;
+        }
         mLabelView.setTextColor(onSurface);
         mClearAllButton.setImageTintList(ColorStateList.valueOf(onSurfaceVariant));
     }
