@@ -1,0 +1,236 @@
+/*
+ * Copyright (C) 2026 f19t
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *      http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
+package com.android.systemui.ext.controlcenter.ui
+
+import android.content.Context
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalResources
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.unit.Dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.android.compose.animation.Expandable
+import com.android.compose.animation.rememberExpandableController
+import com.android.systemui.brightness.domain.model.GammaBrightness
+import com.android.systemui.brightness.ui.viewmodel.BrightnessSliderViewModel
+import com.android.systemui.brightness.ui.viewmodel.Drag
+import com.android.systemui.common.shared.model.Icon
+import com.android.systemui.ext.controlcenter.ControlCenterViewModel
+import com.android.systemui.ext.ui.ExtColors
+import com.android.systemui.qs.footer.ui.viewmodel.FooterActionsViewModel
+import com.android.systemui.qs.panels.ui.compose.TileListener
+import com.android.systemui.qs.panels.ui.compose.infinitegrid.SmallTileContent
+import com.android.systemui.qs.panels.ui.viewmodel.IconProvider
+import com.android.systemui.qs.panels.ui.viewmodel.TileViewModel
+import com.android.systemui.qs.panels.ui.viewmodel.toIconProvider
+import com.android.systemui.qs.panels.ui.viewmodel.toUiState
+import com.android.systemui.qs.tileimpl.QSTileImpl
+import com.android.systemui.qs.ui.viewmodel.QuickSettingsContainerViewModel
+import com.android.systemui.res.R
+import com.android.systemui.util.policy.PolicyRestriction
+import kotlin.math.roundToInt
+import kotlinx.coroutines.launch
+
+/** 把系统快捷设置的数据接到 [ControlCenterLayout] 上，由系统的快捷设置界面调用。 */
+@Composable
+fun ControlCenterContent(
+    viewModel: ControlCenterViewModel,
+    containerViewModel: QuickSettingsContainerViewModel,
+    footerViewModel: FooterActionsViewModel,
+    showBrightness: Boolean,
+    progress: () -> Float,
+    listening: () -> Boolean,
+) {
+    val tiles = containerViewModel.tileGridViewModel.tileViewModels
+    TileListener(tiles, listening)
+    val (primary, others) = remember(tiles) { splitTiles(tiles) { it.spec.spec } }
+    val primarySlots = remember(primary) { primary.map { SystemTile(it) } }
+    val otherSlots = remember(others) { others.map { SystemTile(it) } }
+
+    val clock by viewModel.clock.collectAsStateWithLifecycle(remember { viewModel.readClock() })
+    val media by viewModel.media.collectAsStateWithLifecycle(null)
+    val volume by viewModel.volume.collectAsStateWithLifecycle(null)
+    val ringer by viewModel.ringer.collectAsStateWithLifecycle(Ringer.Ring)
+    val devices by viewModel.connectedDevices.collectAsStateWithLifecycle(0)
+    val settings by footerViewModel.settings.collectAsStateWithLifecycle(null)
+
+    Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.TopCenter) {
+        ControlCenterLayout(
+            progress = progress,
+            listening = listening,
+            time = clock.time,
+            date = clock.date,
+            onEdit = { containerViewModel.editModeViewModel.startEditing() },
+            settingsButton = { modifier ->
+                val glass = ExtColors.current.glass
+                Expandable(
+                    controller = rememberExpandableController(color = { glass }, CircleShape),
+                    modifier = modifier,
+                    useModifierBasedImplementation = true,
+                    defaultMinSize = false,
+                ) { expandable ->
+                    Box(
+                        Modifier.fillMaxSize().clickable(role = Role.Button) {
+                            settings?.onClick?.invoke(expandable)
+                        }
+                    ) {
+                        SettingsIcon()
+                    }
+                }
+            },
+            primaryTiles = primarySlots,
+            tiles = otherSlots,
+            media = media,
+            brightness =
+                if (showBrightness) brightness(containerViewModel.brightnessSliderViewModel)
+                else null,
+            volume =
+                SliderUi(
+                    value = volume?.let { ControlCenterViewModel.toLevel(it) } ?: 0f,
+                    onChange = { level -> volume?.let { viewModel.setVolume(level, it) } },
+                    onFinished = { level -> volume?.let { viewModel.setVolume(level, it) } },
+                    steps =
+                        volume?.let { (it.maxVolume - it.minVolume - 1).coerceAtLeast(0) } ?: 0,
+                ),
+            connectedDevices = devices,
+            onDevices = viewModel::openDevices,
+            ringer = ringer,
+            onRinger = viewModel::setRinger,
+        )
+    }
+}
+
+@Composable
+private fun brightness(viewModel: BrightnessSliderViewModel): SliderUi? {
+    val current = viewModel.currentBrightness
+    // 还没有读到亮度
+    if (current == BrightnessSliderViewModel.initialValue) return null
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val restriction by
+        viewModel.policyRestriction.collectAsStateWithLifecycle(PolicyRestriction.NoRestriction)
+    val overridden by viewModel.brightnessOverriddenByWindow.collectAsStateWithLifecycle()
+    val min = viewModel.minBrightness.value
+    val range = (viewModel.maxBrightness.value - min).coerceAtLeast(1)
+    fun toGamma(level: Float) = GammaBrightness(min + (level * range).roundToInt())
+
+    val restricted = restriction as? PolicyRestriction.Restricted
+    return SliderUi(
+        value = (current.value - min).toFloat() / range,
+        onChange = { scope.launch { viewModel.onDrag(Drag.Dragging(toGamma(it))) } },
+        onFinished = {
+            scope.launch { viewModel.onDrag(Drag.Stopped(toGamma(it))) }
+            viewModel.emitBrightnessTouchForFalsing()
+        },
+        onBlocked =
+            when {
+                restricted != null -> {
+                    { viewModel.showPolicyRestrictionDialog(restricted) }
+                }
+                overridden -> {
+                    {
+                        viewModel.showToast(
+                            context,
+                            com.android.internal.R.string.brightness_unable_adjust_msg,
+                        )
+                    }
+                }
+                else -> null
+            },
+    )
+}
+
+/** 系统的一个快捷设置磁贴。 */
+private class SystemTile(private val tile: TileViewModel) : TileSlot {
+    @Composable
+    override fun state(): TileUi {
+        val state by tile.state.collectAsStateWithLifecycle(tile.currentState)
+        val resources = LocalResources.current
+        return remember(state, resources) {
+            val ui = state.toUiState(resources)
+            TileUi(
+                label = ui.label,
+                secondary = ui.secondaryLabel,
+                active = ui.visualState == android.service.quicksettings.Tile.STATE_ACTIVE,
+                available = ui.handlesMainClick,
+                description = ui.accessibilityUiState.contentDescription,
+                stateDescription = ui.accessibilityUiState.stateDescription,
+                toggleable = ui.isToggleable,
+                dualTarget = ui.handlesToggleClick,
+                hasSettings = ui.handlesSettingsClick,
+            )
+        }
+    }
+
+    @Composable
+    override fun Icon(tint: Color, size: Dp) {
+        val state by tile.state.collectAsStateWithLifecycle(tile.currentState)
+        val provider = remember(state) { state.toIconProvider() }
+        SmallTileContent(
+            iconProvider = { loadIcon(provider) },
+            color = tint,
+            size = { size },
+        )
+    }
+
+    @Composable
+    override fun Container(
+        color: () -> Color,
+        shape: Shape,
+        modifier: Modifier,
+        content: @Composable (TileActions) -> Unit,
+    ) {
+        Expandable(
+            expandable = tile.expandable,
+            controller = rememberExpandableController(color = color, shape = shape),
+            modifier = modifier,
+            useModifierBasedImplementation = true,
+            defaultMinSize = false,
+        ) { expandable ->
+            content(
+                remember(tile, expandable) {
+                    TileActions(
+                        onClick = { tile.mainClick(expandable) },
+                        onToggle = { tile.toggleClick() },
+                        onLongClick = { tile.settingsClick(expandable) },
+                    )
+                }
+            )
+        }
+    }
+}
+
+private fun Context.loadIcon(provider: IconProvider): Icon {
+    val icon = provider.icon ?: return Icon.Resource(R.drawable.ic_error_outline, null)
+    return if (icon is QSTileImpl.ResourceIcon) {
+        Icon.Resource(icon.resId, null)
+    } else {
+        Icon.Loaded(icon.getDrawable(this), null)
+    }
+}

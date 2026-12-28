@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 控制中心的字符串，单独成文件，避免改动上游的 strings.xml -->
+<resources xmlns:xliff="urn:oasis:names:tc:xliff:document:1.2">
+    <!-- 设置 App 据此判断系统是否包含控制中心 -->
+    <bool name="config_ext_control_center">true</bool>
+    <string name="ext_cc_no_media">Nothing playing</string>
+    <string name="ext_cc_previous">Previous</string>
+    <string name="ext_cc_next">Next</string>
+    <string name="ext_cc_play">Play</string>
+    <string name="ext_cc_pause">Pause</string>
+    <string name="ext_cc_brightness">Brightness</string>
+    <string name="ext_cc_volume">Media volume</string>
+    <string name="ext_cc_devices">My devices</string>
+    <string name="ext_cc_devices_none">Not connected</string>
+    <string name="ext_cc_ring">Ring</string>
+    <string name="ext_cc_vibrate">Vibrate</string>
+    <string name="ext_cc_silent">Silent</string>
+    <string name="ext_cc_edit">Edit</string>
+    <string name="ext_cc_settings">Settings</string>
+    <string name="ext_cc_devices_connected"><xliff:g id="count" example="2">%1$d</xliff:g> connected</string>
+</resources>

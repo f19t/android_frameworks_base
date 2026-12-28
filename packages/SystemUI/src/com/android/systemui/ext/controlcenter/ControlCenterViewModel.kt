@@ -1,0 +1,182 @@
+/*
+ * Copyright (C) 2026 f19t
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *      http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
+package com.android.systemui.ext.controlcenter
+
+import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
+import android.media.AudioManager
+import android.provider.Settings
+import android.text.format.DateFormat
+import com.android.settingslib.volume.data.repository.AudioRepository
+import com.android.settingslib.volume.domain.interactor.AudioVolumeInteractor
+import com.android.settingslib.volume.shared.model.AudioStream
+import com.android.settingslib.volume.shared.model.AudioStreamModel
+import com.android.settingslib.volume.shared.model.RingerMode
+import com.android.systemui.broadcast.BroadcastDispatcher
+import com.android.systemui.dagger.SysUISingleton
+import com.android.systemui.dagger.qualifiers.Application
+import com.android.systemui.ext.controlcenter.ui.Ringer
+import com.android.systemui.ext.media.ExtMedia
+import com.android.systemui.ext.media.ExtMediaSource
+import com.android.systemui.plugins.ActivityStarter
+import com.android.systemui.settings.UserTracker
+import com.android.systemui.statusbar.policy.BluetoothController
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+import javax.inject.Inject
+import kotlin.math.roundToInt
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.channels.awaitClose
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.callbackFlow
+import kotlinx.coroutines.flow.conflate
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.onStart
+import kotlinx.coroutines.launch
+
+/** 控制中心里磁贴和亮度以外的数据，这两样直接用系统快捷设置的。 */
+@SysUISingleton
+class ControlCenterViewModel
+@Inject
+constructor(
+    @Application private val context: Context,
+    @Application private val scope: CoroutineScope,
+    private val volumeInteractor: AudioVolumeInteractor,
+    private val audioRepository: AudioRepository,
+    private val bluetoothController: BluetoothController,
+    private val broadcastDispatcher: BroadcastDispatcher,
+    private val activityStarter: ActivityStarter,
+    private val userTracker: UserTracker,
+    mediaSource: ExtMediaSource,
+) {
+    private val mediaStream = AudioStream(AudioManager.STREAM_MUSIC)
+
+    /** 拖动时会很快产生很多次修改，只保留最新的一次，依次执行，避免先后顺序错乱。 */
+    private val requestedVolume = Channel<Int>(Channel.CONFLATED)
+
+    init {
+        scope.launch {
+            for (volume in requestedVolume) volumeInteractor.setVolume(mediaStream, volume)
+        }
+    }
+
+    val media: Flow<ExtMedia?> = mediaSource.current
+
+    val volume: Flow<AudioStreamModel> = volumeInteractor.getAudioStream(mediaStream)
+
+    val ringer: Flow<Ringer> =
+        volumeInteractor.ringerMode.map { mode ->
+            when (mode.value) {
+                AudioManager.RINGER_MODE_SILENT -> Ringer.Silent
+                AudioManager.RINGER_MODE_VIBRATE -> Ringer.Vibrate
+                else -> Ringer.Ring
+            }
+        }
+
+    /** 已连接的蓝牙设备数量。 */
+    val connectedDevices: Flow<Int> =
+        callbackFlow {
+                val callback =
+                    object : BluetoothController.Callback {
+                        override fun onBluetoothStateChange(enabled: Boolean) = update()
+
+                        override fun onBluetoothDevicesChanged() = update()
+
+                        private fun update() {
+                            trySend(bluetoothController.connectedDevices.size)
+                        }
+                    }
+                bluetoothController.addCallback(callback)
+                trySend(bluetoothController.connectedDevices.size)
+                awaitClose { bluetoothController.removeCallback(callback) }
+            }
+            .conflate()
+            .distinctUntilChanged()
+
+    /** 时间每分钟变化一次，修改时间、时区后也会更新。 */
+    val clock: Flow<Clock> =
+        broadcastDispatcher
+            .broadcastFlow(
+                IntentFilter().apply {
+                    addAction(Intent.ACTION_TIME_TICK)
+                    addAction(Intent.ACTION_TIME_CHANGED)
+                    addAction(Intent.ACTION_TIMEZONE_CHANGED)
+                }
+            )
+            .onStart { emit(Unit) }
+            .map { readClock() }
+
+    fun readClock(): Clock {
+        val now = Date()
+        val locale = context.resources.configuration.locales[0] ?: Locale.getDefault()
+        val is24Hour = DateFormat.is24HourFormat(context, userTracker.userId)
+        // 12 小时制不显示上午下午，与状态栏一致
+        val time =
+            DateFormat.getBestDateTimePattern(locale, if (is24Hour) "Hm" else "hm")
+                .filterNot { it == 'a' || it == 'B' || it == 'b' }
+                .trim()
+        val date = DateFormat.getBestDateTimePattern(locale, "MMMdEEE")
+        return Clock(
+            SimpleDateFormat(time, locale).format(now),
+            SimpleDateFormat(date, locale).format(now),
+        )
+    }
+
+    /** @param level 从 0 到 1 */
+    fun setVolume(level: Float, stream: AudioStreamModel) {
+        requestedVolume.trySend(toVolume(level, stream))
+    }
+
+    fun setRinger(ringer: Ringer) {
+        val mode =
+            when (ringer) {
+                Ringer.Ring -> AudioManager.RINGER_MODE_NORMAL
+                Ringer.Vibrate -> AudioManager.RINGER_MODE_VIBRATE
+                Ringer.Silent -> AudioManager.RINGER_MODE_SILENT
+            }
+        scope.launch {
+            audioRepository.setRingerModeInternal(
+                AudioStream(AudioManager.STREAM_RING),
+                RingerMode(mode),
+            )
+        }
+    }
+
+    fun openDevices() {
+        activityStarter.postStartActivityDismissingKeyguard(
+            Intent(Settings.ACTION_BLUETOOTH_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+            0,
+        )
+    }
+
+    data class Clock(val time: String, val date: String)
+
+    companion object {
+        fun toLevel(stream: AudioStreamModel): Float {
+            val range = stream.maxVolume - stream.minVolume
+            if (range <= 0 || stream.isMuted) return 0f
+            return (stream.volume - stream.minVolume).toFloat() / range
+        }
+
+        fun toVolume(level: Float, stream: AudioStreamModel): Int =
+            stream.minVolume + (level * (stream.maxVolume - stream.minVolume)).roundToInt()
+    }
+}
