@@ -51,6 +51,7 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -66,6 +67,8 @@ import com.android.systemui.ext.island.IslandIcon
 import com.android.systemui.ext.island.IslandItem
 import com.android.systemui.ext.island.IslandMedia
 import com.android.systemui.ext.media.ExtPlayback
+import com.android.systemui.ext.ui.ExtHaptics
+import com.android.systemui.ext.ui.extPressScale
 import com.android.systemui.res.R
 import kotlinx.coroutines.delay
 
@@ -171,6 +174,7 @@ private fun ProgressRail(progress: Float, modifier: Modifier = Modifier) {
 
 @Composable
 private fun ActionButton(action: IslandAction, modifier: Modifier = Modifier) {
+    val view = LocalView.current
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
     val color =
@@ -182,10 +186,14 @@ private fun ActionButton(action: IslandAction, modifier: Modifier = Modifier) {
         }
     Box(
         modifier
+            .extPressScale()
             .height(44.dp)
             .clip(CircleShape)
             .background(color)
-            .clickable(interaction, indication = null, role = Role.Button, onClick = action.onClick)
+            .clickable(interaction, indication = null, role = Role.Button) {
+                ExtHaptics.click(view)
+                action.onClick()
+            }
             .padding(horizontal = 12.dp),
         contentAlignment = Alignment.Center,
     ) {
@@ -283,13 +291,18 @@ private fun MediaButton(@DrawableRes icon: Int, label: Int, onClick: (() -> Unit
         Spacer(Modifier.width(48.dp))
         return
     }
+    val view = LocalView.current
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
     Box(
-        Modifier.size(48.dp)
+        Modifier.extPressScale()
+            .size(48.dp)
             .clip(CircleShape)
             .background(if (pressed) IslandColors.Button else Color.Transparent)
-            .clickable(interaction, indication = null, role = Role.Button, onClick = onClick),
+            .clickable(interaction, indication = null, role = Role.Button) {
+                ExtHaptics.click(view)
+                onClick()
+            },
         contentAlignment = Alignment.Center,
     ) {
         Icon(
