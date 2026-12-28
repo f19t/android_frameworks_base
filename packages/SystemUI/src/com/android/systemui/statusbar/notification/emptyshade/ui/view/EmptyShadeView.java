@@ -32,6 +32,7 @@ import androidx.annotation.NonNull;
 
 import com.android.systemui.animation.LaunchableView;
 import com.android.systemui.animation.LaunchableViewDelegate;
+import com.android.systemui.ext.notification.NotificationStyle;
 import com.android.systemui.res.R;
 import com.android.systemui.statusbar.notification.emptyshade.ui.shared.flag.ShowIconInEmptyShade;
 import com.android.systemui.statusbar.notification.row.StackScrollerDecorView;
@@ -101,6 +102,14 @@ public class EmptyShadeView extends StackScrollerDecorView implements Launchable
 
     /** Update view colors. */
     public void setTextColors(@ColorInt int onSurface, @ColorInt int onSurfaceVariant) {
+        if (NotificationStyle.getEnabled()) {
+            int color = NotificationStyle.textColor(getContext());
+            int subColor = (color & 0x00FFFFFF) | (0xC7 << 24);
+            mEmptyText.setTextColor(subColor);
+            mEmptyFooterText.setTextColor(color);
+            mEmptyFooterText.setCompoundDrawableTintList(ColorStateList.valueOf(color));
+            return;
+        }
         mEmptyText.setTextColor(onSurfaceVariant);
         mEmptyFooterText.setTextColor(onSurface);
         mEmptyFooterText.setCompoundDrawableTintList(ColorStateList.valueOf(onSurface));
