@@ -79,6 +79,7 @@ import com.android.systemui.deviceentry.domain.interactor.DeviceEntryFaceAuthInt
 import com.android.systemui.display.dagger.ReferenceSysUIDisplaySubcomponent;
 import com.android.systemui.dump.DumpManager;
 import com.android.systemui.ext.controlcenter.ControlCenter;
+import com.android.systemui.ext.notification.ui.NotificationHeaderStyle;
 import com.android.systemui.ext.splitshade.SplitShade;
 import com.android.systemui.fragments.FragmentHostManager;
 import com.android.systemui.media.controls.domain.pipeline.MediaDataManager;
@@ -1231,6 +1232,13 @@ public class QuickSettingsControllerImpl implements QuickSettingsController, Dum
         mShadeHeaderController.setQsExpandedFraction(
                 ControlCenter.updateHeader(mPanelView, effectiveQsFraction));
         mShadeHeaderController.setQsVisible(mVisible);
+        NotificationHeaderStyle.sync(
+                mPanelView,
+                mNotificationStackScrollLayoutController.getView(),
+                mBarState,
+                mShadeExpandedFraction,
+                effectiveQsFraction,
+                mQuickQsHeaderHeight);
 
         // Update the light bar
         mLightBarController.setQsExpanded(mFullyExpanded);
@@ -1584,7 +1592,7 @@ public class QuickSettingsControllerImpl implements QuickSettingsController, Dum
                     ? keyguardNotificationStaticPadding : 0;
         }
         if (SplitShade.getHorizontalSwitching() && !keyguardShowing) {
-            return mQuickQsHeaderHeight;
+            return NotificationHeaderStyle.reservedTopPaddingPx(mPanelView, mQuickQsHeaderHeight);
         }
         if (keyguardShowing && (isExpandImmediate()
                 || isShadeExpanding && getExpandedWhenExpandingStarted())) {
@@ -1613,7 +1621,7 @@ public class QuickSettingsControllerImpl implements QuickSettingsController, Dum
         } else {
             topPadding = Math.max(mQsFrameTranslateController.getNotificationsTopPadding(
                     mExpansionHeight, mNotificationStackScrollLayoutController),
-                    mQuickQsHeaderHeight);
+                    NotificationHeaderStyle.reservedTopPaddingPx(mPanelView, mQuickQsHeaderHeight));
             return topPadding;
         }
     }

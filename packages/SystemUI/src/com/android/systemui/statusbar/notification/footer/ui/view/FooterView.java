@@ -43,6 +43,7 @@ import androidx.annotation.NonNull;
 
 import com.android.internal.graphics.ColorUtils;
 import com.android.systemui.common.shared.colors.SurfaceEffectColors;
+import com.android.systemui.ext.notification.NotificationFooterStyle;
 import com.android.systemui.res.R;
 import com.android.systemui.scene.shared.flag.SceneContainerFlag;
 import com.android.systemui.statusbar.notification.ColorUpdateLogger;
@@ -104,6 +105,9 @@ public class FooterView extends StackScrollerDecorView {
 
     /** Set the visibility of the History button to {@code visible}. */
     public void setHistoryButtonVisible(boolean visible) {
+        if (NotificationFooterStyle.onHistoryVisibilityChanged(this, mHistoryButton, visible)) {
+            return;
+        }
         mHistoryButton.setVisibility(visible ? View.VISIBLE : View.GONE);
     }
 
@@ -355,6 +359,10 @@ public class FooterView extends StackScrollerDecorView {
 
         mSeenNotifsFooterTextView.setTextColor(onSurface);
         mSeenNotifsFooterTextView.setCompoundDrawableTintList(ColorStateList.valueOf(onSurface));
+
+        NotificationFooterStyle.apply(
+                this, mContent, mSettingsButton, mHistoryButton, mClearAllButton,
+                mSeenNotifsFooterTextView);
 
         ColorUpdateLogger colorUpdateLogger = ColorUpdateLogger.getInstance();
         if (colorUpdateLogger != null) {

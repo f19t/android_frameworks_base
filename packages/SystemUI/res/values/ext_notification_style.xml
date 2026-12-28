@@ -3,4 +3,7 @@
 <resources>
     <!-- 设置 App 据此判断系统是否包含新的通知样式 -->
     <bool name="config_ext_notification_style">true</bool>
+    <string name="ext_notif_settings">Notification settings</string>
+    <item name="ext_footer_spring_x" type="id" />
+    <item name="ext_footer_spring_y" type="id" />
 </resources>

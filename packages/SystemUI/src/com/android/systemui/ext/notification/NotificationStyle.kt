@@ -22,6 +22,9 @@ import android.content.om.OverlayManagerTransaction
 import android.content.res.Configuration
 import android.os.UserHandle
 import android.util.Log
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
 import com.android.systemui.CoreStartable
@@ -39,6 +42,7 @@ import dagger.multibindings.IntoMap
 import javax.inject.Inject
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -50,11 +54,22 @@ import kotlinx.coroutines.withContext
  */
 object NotificationStyle {
     const val KEY = "ext_notification_style"
+    private const val SPLIT_SHADE_KEY = "ext_split_shade"
 
     @JvmStatic
     @Volatile
     var enabled = false
         internal set
+
+    /** 同时开启通知样式与分离模式时，启用与控制中心对齐的统一顶部栏。 */
+    @JvmStatic
+    @Volatile
+    var showUnifiedHeader = false
+        internal set
+
+    internal var showUnifiedHeaderState by mutableStateOf(false)
+
+    internal const val SPLIT_SHADE_SETTING_KEY = SPLIT_SHADE_KEY
 
     /** 盖在模糊面板上的卡片，半透明。 */
     @JvmStatic fun cardColor(context: Context): Int = colors(context).glass.toArgb()
@@ -97,13 +112,23 @@ constructor(
         // 设置 App 靠这个资源判断系统是否包含新样式，在这里引用一次，避免编译时当作无用资源删掉
         if (!context.resources.getBoolean(R.bool.config_ext_notification_style)) return
         scope.launch {
-            settings.isEnabled(NotificationStyle.KEY).distinctUntilChanged().collect { enabled ->
-                val changed = NotificationStyle.enabled != enabled
-                NotificationStyle.enabled = enabled
-                withContext(backgroundDispatcher) { setOverlayEnabled(enabled) }
-                // 覆盖层没有变化时系统不会通知，例如开机时它已经启用
-                if (changed) configurationController.notifyThemeChanged()
-            }
+            combine(
+                    settings.isEnabled(NotificationStyle.KEY),
+                    settings.isEnabled(NotificationStyle.SPLIT_SHADE_SETTING_KEY),
+                ) { styleEnabled, splitShadeEnabled ->
+                    styleEnabled to splitShadeEnabled
+                }
+                .distinctUntilChanged()
+                .collect { (enabled, splitShadeEnabled) ->
+                    val changed = NotificationStyle.enabled != enabled
+                    NotificationStyle.enabled = enabled
+                    val showHeader = enabled && splitShadeEnabled
+                    NotificationStyle.showUnifiedHeader = showHeader
+                    NotificationStyle.showUnifiedHeaderState = showHeader
+                    withContext(backgroundDispatcher) { setOverlayEnabled(enabled) }
+                    // 覆盖层没有变化时系统不会通知，例如开机时它已经启用
+                    if (changed) configurationController.notifyThemeChanged()
+                }
         }
     }
 

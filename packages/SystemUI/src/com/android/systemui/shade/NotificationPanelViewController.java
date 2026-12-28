@@ -115,6 +115,7 @@ import com.android.systemui.deviceentry.domain.interactor.DeviceEntryFaceAuthInt
 import com.android.systemui.doze.DozeLog;
 import com.android.systemui.dump.DumpManager;
 import com.android.systemui.dump.DumpsysTableLogger;
+import com.android.systemui.ext.notification.ui.NotificationHeaderStyle;
 import com.android.systemui.ext.splitshade.SplitShade;
 import com.android.systemui.ext.splitshade.SplitShadeSwipeHelper;
 import com.android.systemui.fragments.FragmentService;
@@ -989,6 +990,7 @@ public final class NotificationPanelViewController implements
                         .getKeyguardStatusBarViewController();
         mKeyguardStatusBarViewController.init();
         mNotificationContainerParent = mView.findViewById(R.id.notification_container_parent);
+        NotificationHeaderStyle.attach(mNotificationContainerParent, mActivityStarter);
         mNotificationStackScrollLayoutController.setOnHeightChangedListener(
                 new NsslHeightChangedListener());
         mNotificationStackScrollLayoutController.setOnEmptySpaceClickListener(
