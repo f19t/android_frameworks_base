@@ -47,6 +47,7 @@ import com.android.internal.jank.InteractionJankMonitor.Configuration;
 import com.android.systemui.Flags;
 import com.android.systemui.Gefingerpoken;
 import com.android.systemui.common.shared.colors.SurfaceEffectColors;
+import com.android.systemui.ext.notification.NotificationStyle;
 import com.android.systemui.res.R;
 import com.android.systemui.shade.TouchLogger;
 import com.android.systemui.statusbar.NotificationShelf;
@@ -160,6 +161,10 @@ public abstract class ActivatableNotificationView extends ExpandableOutlineView 
         } else {
             mNormalColor = mContext.getColor(
                     com.android.internal.R.color.materialColorSurfaceContainerHigh);
+        }
+        if (NotificationStyle.getEnabled()) {
+            mNormalColor = NotificationStyle.cardColor(getContext());
+            mOpaqueColor = NotificationStyle.opaqueCardColor(getContext());
         }
         mTintedRippleColor = mContext.getColor(
                 R.color.notification_ripple_tinted_color);
@@ -347,7 +352,8 @@ public abstract class ActivatableNotificationView extends ExpandableOutlineView 
     protected void setBackgroundTintColor(int color) {
         if (color != mCurrentBackgroundTint) {
             mCurrentBackgroundTint = color;
-            if (notificationBackgroundTintOptimization() && color == mNormalColor) {
+            if (notificationBackgroundTintOptimization() && color == mNormalColor
+                    && !NotificationStyle.getEnabled()) {
                 // We don't need to tint a normal notification
                 color = 0;
             }

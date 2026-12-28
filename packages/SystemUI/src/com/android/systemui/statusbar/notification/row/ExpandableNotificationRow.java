@@ -481,7 +481,7 @@ public class ExpandableNotificationRow extends ActivatableNotificationView
     @Nullable
     private Runnable mOnIntrinsicHeightReachedRunnable;
 
-    private final float mSmallRoundness;
+    private float mSmallRoundness;
 
     private final ListenerSet<DismissButtonTargetVisibilityListener>
             mDismissButtonTargetVisibilityListeners = new ListenerSet<>();
@@ -1597,11 +1597,19 @@ public class ExpandableNotificationRow extends ActivatableNotificationView
     public void onDensityOrFontScaleChanged() {
         super.onDensityOrFontScaleChanged();
         initDimens();
+        // 切换通知样式时圆角会变
+        updateSmallRoundness();
+        updateBaseRoundness();
         initBackground();
         reInflateViews();
         if (mChildrenContainer != null) {
             mChildrenContainer.dispatchConfigurationChanged(getResources().getConfiguration());
         }
+    }
+
+    private void updateSmallRoundness() {
+        float radius = getResources().getDimension(R.dimen.notification_corner_radius_small);
+        mSmallRoundness = radius / getMaxRadius();
     }
 
     private void reInflateViews() {
@@ -2139,8 +2147,7 @@ public class ExpandableNotificationRow extends ActivatableNotificationView
         super(sysUiContext, attrs);
         mImageResolver = new NotificationInlineImageResolver(userContext,
                 new NotificationInlineImageCache());
-        float radius = getResources().getDimension(R.dimen.notification_corner_radius_small);
-        mSmallRoundness = radius / getMaxRadius();
+        updateSmallRoundness();
         mMagneticAnimator = new SpringAnimation(
                 this, FloatPropertyCompat.createFloatPropertyCompat(TRANSLATE_CONTENT));
         initDimens();
