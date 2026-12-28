@@ -647,7 +647,6 @@ public class QuickSettingsControllerImpl implements QuickSettingsController, Dum
                 showQsOverride = mQs.getView().isLayoutRtl() ? w - region < x : x < region;
                 break;
         }
-        showQsOverride |= ControlCenter.opensQuickSettings(event, mQs.getView());
         showQsOverride &= mBarState == StatusBarState.SHADE;
 
         return twoFingerDrag || showQsOverride || stylusButtonClickDrag || mouseButtonClickDrag;

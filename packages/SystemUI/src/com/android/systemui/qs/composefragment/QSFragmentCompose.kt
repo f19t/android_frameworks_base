@@ -772,7 +772,7 @@ constructor(
                         BrightnessSlider(viewModel, layoutState)
                     }
                 }
-                if (viewModel.isQsEnabled && !ControlCenter.enabled) {
+                if (viewModel.isQsEnabled) {
                     Box(
                         modifier =
                             Modifier.collapseExpandSemanticAction(

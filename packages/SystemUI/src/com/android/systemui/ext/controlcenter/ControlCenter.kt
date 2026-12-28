@@ -17,7 +17,6 @@
 package com.android.systemui.ext.controlcenter
 
 import android.content.Context
-import android.view.MotionEvent
 import android.view.View
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -38,9 +37,10 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 
 /**
- * 控制中心与系统通知面板的连接处，只在主线程使用。
+ * 控制中心样式与系统通知面板的连接处，只在主线程使用。
  *
- * 仍然用系统的单个面板：打开开关后，收起状态只显示通知，完全展开后显示控制中心。
+ * 只负责控制中心展开后的布局与顶部栏时钟/日期过渡；左右分区下拉与隐藏收起态磁贴
+ * 由独立的通知与控制中心分离功能（ext_split_shade）负责。
  */
 object ControlCenter {
     const val KEY = "ext_control_center"
@@ -51,14 +51,6 @@ object ControlCenter {
     @JvmStatic
     var enabled by mutableStateOf(false)
         internal set
-
-    /** 从状态栏右侧下拉时，直接打开控制中心。从右到左的语言在左侧。 */
-    @JvmStatic
-    fun opensQuickSettings(event: MotionEvent, qsView: View): Boolean {
-        if (!enabled) return false
-        val region = qsView.width * PULL_DOWN_REGION
-        return if (qsView.isLayoutRtl) event.x < region else event.x > qsView.width - region
-    }
 
     /**
      * 控制中心有自己的时间和日期，顶部栏只保留状态图标，并停在收起时的一行布局。
@@ -82,7 +74,6 @@ object ControlCenter {
     }
 
     private var header: WeakReference<View>? = null
-    private const val PULL_DOWN_REGION = 1f / 3f
 }
 
 /** 读取开关，并确认系统包含控制中心。 */
