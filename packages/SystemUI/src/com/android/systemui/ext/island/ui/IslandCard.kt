@@ -106,7 +106,7 @@ private fun StandardHeader(item: IslandItem) {
         item.emphasis?.let {
             IslandTextView(
                 it,
-                EmphasisStyle.copy(color = item.kind.tint),
+                EmphasisStyle.copy(color = item.accentTint),
             )
         }
     }
@@ -222,7 +222,7 @@ private fun MediaCard(item: IslandItem, media: IslandMedia, running: Boolean) {
             )
         } else {
             Box(
-                Modifier.size(60.dp).background(item.kind.badge, RoundedCornerShape(14.dp)),
+                Modifier.size(60.dp).background(item.badgeColor, RoundedCornerShape(14.dp)),
                 contentAlignment = Alignment.Center,
             ) {
                 IslandIconImage(IslandIcon.Symbol(R.drawable.ic_ext_note), Color.White, 32.dp)
