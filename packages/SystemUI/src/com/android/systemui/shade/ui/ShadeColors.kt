@@ -17,6 +17,7 @@
 package com.android.systemui.shade.ui
 
 import android.content.Context
+import android.graphics.Color
 import com.android.internal.graphics.ColorUtils
 import com.android.systemui.ext.notification.NotificationStyle
 import com.android.systemui.res.R
@@ -49,6 +50,7 @@ object ShadeColors {
 
     @JvmStatic
     fun notificationScrim(context: Context, blurSupported: Boolean): Int {
+        if (NotificationStyle.enabled) return Color.TRANSPARENT
         return if (blurSupported) {
             notificationScrimStandard(context)
         } else {
@@ -73,6 +75,7 @@ object ShadeColors {
         blurSupported: Boolean,
         composited: Boolean,
     ): Int {
+        if (NotificationStyle.enabled) return Color.TRANSPARENT
         val surfaceEffect0Color =
             context.resources.getColor(
                 com.android.internal.R.color.customColorSurfaceEffect0,

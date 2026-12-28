@@ -77,6 +77,7 @@ import com.android.systemui.dagger.qualifiers.Default;
 import com.android.systemui.deviceentry.domain.interactor.DeviceEntryFaceAuthInteractor;
 import com.android.systemui.display.dagger.ReferenceSysUIDisplaySubcomponent;
 import com.android.systemui.dump.DumpManager;
+import com.android.systemui.ext.notification.ui.NotificationHeaderStyle;
 import com.android.systemui.fragments.FragmentHostManager;
 import com.android.systemui.media.controls.domain.pipeline.MediaDataManager;
 import com.android.systemui.media.controls.ui.controller.MediaHierarchyManager;
@@ -1143,6 +1144,13 @@ public class QuickSettingsControllerImpl implements QuickSettingsController, Dum
         mShadeHeaderController.setShadeExpandedFraction(shadeExpandedFraction);
         mShadeHeaderController.setQsExpandedFraction(qsExpansionFraction);
         mShadeHeaderController.setQsVisible(mVisible);
+        NotificationHeaderStyle.sync(
+                mPanelView,
+                mNotificationStackScrollLayoutController.getView(),
+                mBarState,
+                mShadeExpandedFraction,
+                qsExpansionFraction,
+                mQuickQsHeaderHeight);
 
         // Update the light bar
         mLightBarController.setQsExpanded(mFullyExpanded);
@@ -1491,7 +1499,7 @@ public class QuickSettingsControllerImpl implements QuickSettingsController, Dum
         } else {
             topPadding = Math.max(mQsFrameTranslateController.getNotificationsTopPadding(
                     mExpansionHeight, mNotificationStackScrollLayoutController),
-                    mQuickQsHeaderHeight);
+                    NotificationHeaderStyle.reservedTopPaddingPx(mPanelView, mQuickQsHeaderHeight));
             return topPadding;
         }
     }
