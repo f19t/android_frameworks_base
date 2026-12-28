@@ -76,7 +76,9 @@ constructor(
         replaced.forEach { (child, _) -> child.visibility = View.GONE }
         val margin = root.resources.getDimensionPixelSize(R.dimen.volume_dialog_window_margin)
         val content =
-            ComposeView(root.context).apply { setContent { PlatformTheme { Content() } } }
+            ComposeView(root.context).apply {
+                setContent { PlatformTheme { this@VolumeBarBinder.Content() } }
+            }
         root.addView(
             content,
             ConstraintLayout.LayoutParams(
