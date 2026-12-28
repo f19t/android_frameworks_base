@@ -59,10 +59,41 @@ object SplitShade {
     var horizontalSwitching: Boolean = false
         internal set
 
-    /** 横向切换进度：0 为通知中心，1 为控制中心。 */
+    /** 横向切换进度：0 为通知中心，1 为控制中心（拖动过拉时可能略微超出该范围）。 */
     @JvmStatic
     var horizontalProgress: Float = 0f
         internal set
+
+    /**
+     * 控制中心独占会话标志。
+     *
+     * 右侧下拉展开或横滑切至控制中心后置 true；仅在面板完全收起、切回通知中心、
+     * 进入锁屏或关闭开关时清 false。用于保证上滑关闭动画的末尾也不会闪出通知。
+     */
+    @JvmStatic
+    var qsExclusiveSession: Boolean = false
+
+    /** 解锁态控制中心独占期间，彻底隐藏通知列表和原生圆角通知大底框。 */
+    @JvmStatic
+    fun shouldHideNotificationsForQs(
+        barState: Int,
+        qsExpanded: Boolean,
+        expandImmediate: Boolean,
+        qsExpansionFraction: Float,
+    ): Boolean =
+        enabled &&
+            !horizontalSwitching &&
+            barState != StatusBarState.KEYGUARD &&
+            (qsExclusiveSession || expandImmediate || qsExpanded || qsExpansionFraction > 0f)
+
+    /** 锁屏态从右上角下拉控制中心时快速淡出通知卡片，避免叠在控制中心上。 */
+    @JvmStatic
+    fun keyguardNotificationFadeAlpha(barState: Int, qsExpansionFraction: Float): Float =
+        if (enabled && !horizontalSwitching && barState == StatusBarState.KEYGUARD && qsExpansionFraction > 0f) {
+            (1f - qsExpansionFraction * 3f).coerceIn(0f, 1f)
+        } else {
+            1f
+        }
 
     private fun isRightHalf(localX: Float, width: Int, isRtl: Boolean): Boolean {
         if (width <= 0) return false
@@ -122,7 +153,10 @@ constructor(
         // 设置 App 靠这个资源判断系统是否包含该功能，在这里引用一次，避免编译时被裁剪
         if (!context.resources.getBoolean(R.bool.config_ext_split_shade)) return
         scope.launch {
-            settings.isEnabled(SplitShade.KEY).collect { SplitShade.enabled = it }
+            settings.isEnabled(SplitShade.KEY).collect { enabled ->
+                SplitShade.enabled = enabled
+                if (!enabled) SplitShade.qsExclusiveSession = false
+            }
         }
     }
 }

@@ -25,6 +25,7 @@ import android.view.WindowInsets
 import androidx.dynamicanimation.animation.FloatValueHolder
 import androidx.dynamicanimation.animation.SpringAnimation
 import androidx.dynamicanimation.animation.SpringForce
+import com.android.systemui.ext.ui.ExtHaptics
 import kotlin.math.abs
 import kotlin.math.max
 
@@ -77,6 +78,7 @@ class SplitShadeSwipeHelper(
     private var isDragging = false
     private var blockedOnDown = false
     private var startFromQs = false
+    private var crossedMid = false
 
     private var velocityTracker: VelocityTracker? = null
     private val progressHolder = FloatValueHolder(0f)
@@ -104,6 +106,7 @@ class SplitShadeSwipeHelper(
                     downY = event.y
                     dragStartX = event.x
                     dragStartProgress = SplitShade.horizontalProgress
+                    crossedMid = dragStartProgress >= 0.5f
                     startFromQs = host.isQsExpanded()
                     initVelocityTracker(event)
                     return true
@@ -172,6 +175,7 @@ class SplitShadeSwipeHelper(
                     isDragging = true
                     dragStartX = x
                     dragStartProgress = if (startFromQs) 1f else 0f
+                    crossedMid = dragStartProgress >= 0.5f
                     initVelocityTracker(event)
                     host.cancelNotificationLongPress()
                     SplitShade.horizontalSwitching = true
@@ -236,7 +240,17 @@ class SplitShadeSwipeHelper(
                 val width = panelView.width.coerceAtLeast(1)
                 val directedDelta =
                     if (panelView.isLayoutRtl) -(x - dragStartX) else (x - dragStartX)
-                val progress = (dragStartProgress - directedDelta / width).coerceIn(0f, 1f)
+                val rawProgress = dragStartProgress - directedDelta / width
+                val progress = applyOverdrag(rawProgress)
+                val nowPastMid = progress >= 0.5f
+                if (nowPastMid != crossedMid) {
+                    crossedMid = nowPastMid
+                    if (nowPastMid) {
+                        ExtHaptics.thresholdConfirm(panelView)
+                    } else {
+                        ExtHaptics.thresholdCancel(panelView)
+                    }
+                }
                 applyVisualProgress(progress)
                 return true
             }
@@ -261,6 +275,10 @@ class SplitShadeSwipeHelper(
                         abs(directedVx) >= velocityThresholdPx -> if (directedVx < 0f) 1f else 0f
                         else -> if (SplitShade.horizontalProgress >= 0.5f) 1f else 0f
                     }
+                val startTarget = if (startFromQs) 1f else 0f
+                if (!isCancel && target != startTarget && (target == 1f) != crossedMid) {
+                    ExtHaptics.thresholdConfirm(panelView)
+                }
 
                 isDragging = false
                 blockedOnDown = false
@@ -312,7 +330,7 @@ class SplitShadeSwipeHelper(
                         }
                     }
                 addUpdateListener { _, value, _ ->
-                    applyVisualProgress((value / SPRING_SCALE).coerceIn(0f, 1f))
+                    applyVisualProgress(value / SPRING_SCALE)
                 }
                 addEndListener { _, canceled, _, _ ->
                     this@SplitShadeSwipeHelper.spring = null
@@ -327,21 +345,35 @@ class SplitShadeSwipeHelper(
 
     private fun applyVisualProgress(progress: Float) {
         SplitShade.horizontalProgress = progress
+        val clamped = progress.coerceIn(0f, 1f)
         val dir = if (panelView.isLayoutRtl) -1f else 1f
         val slide = panelView.width * SLIDE_FRACTION
 
         host.getNotificationView()?.let { notifView ->
             notifView.translationX = -dir * progress * slide
-            notifView.transitionAlpha = (1f - progress * 1.4f).coerceIn(0f, 1f)
+            notifView.transitionAlpha = (1f - clamped * 1.4f).coerceIn(0f, 1f)
+            val scale = 1f - DEPTH_SCALE * clamped
+            notifView.scaleX = scale
+            notifView.scaleY = scale
         }
 
         host.getQsFrame()?.let { qsFrame ->
             qsFrame.translationX = dir * (1f - progress) * slide
-            qsFrame.transitionAlpha = ((progress - 0.15f) / 0.85f).coerceIn(0f, 1f)
+            qsFrame.transitionAlpha = ((clamped - 0.15f) / 0.85f).coerceIn(0f, 1f)
+            val scale = (1f - DEPTH_SCALE) + DEPTH_SCALE * clamped
+            qsFrame.scaleX = scale
+            qsFrame.scaleY = scale
         }
 
         host.onSwitchProgressChanged()
     }
+
+    private fun applyOverdrag(raw: Float): Float =
+        when {
+            raw < 0f -> (raw * OVERDRAG_FACTOR).coerceAtLeast(-MAX_OVERDRAG)
+            raw > 1f -> (1f + (raw - 1f) * OVERDRAG_FACTOR).coerceAtMost(1f + MAX_OVERDRAG)
+            else -> raw
+        }
 
     private fun finish(expandQs: Boolean) {
         resetViews()
@@ -354,11 +386,15 @@ class SplitShadeSwipeHelper(
         host.getNotificationView()?.let { notifView ->
             notifView.translationX = 0f
             notifView.transitionAlpha = 1f
+            notifView.scaleX = 1f
+            notifView.scaleY = 1f
         }
 
         host.getQsFrame()?.let { qsFrame ->
             qsFrame.translationX = 0f
             qsFrame.transitionAlpha = 1f
+            qsFrame.scaleX = 1f
+            qsFrame.scaleY = 1f
         }
     }
 
@@ -386,6 +422,9 @@ class SplitShadeSwipeHelper(
         private const val FALLBACK_EDGE_DP = 24f
         private const val HORIZONTAL_SLOPE_RATIO = 1.5f
         private const val SLIDE_FRACTION = 0.35f
+        private const val OVERDRAG_FACTOR = 0.15f
+        private const val MAX_OVERDRAG = 0.08f
+        private const val DEPTH_SCALE = 0.04f
         private const val SPRING_SCALE = 1000f
         private const val OPEN_DAMPING = 0.80f
         private const val OPEN_STIFFNESS = 204f
