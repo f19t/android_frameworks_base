@@ -191,6 +191,7 @@ public class DefaultTransitionHandler implements Transitions.TransitionHandler {
         mRoundedContentBounds = new TransitionAnimationHelper.RoundedContentTracker(
                 displayController, displayInsetsController);
         mInteractionJankMonitor = interactionJankMonitor;
+        ExtActivityTransition.init(mContext, mMainHandler);
     }
 
     private void onInit() {

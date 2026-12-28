@@ -171,9 +171,15 @@ public class TransitionAnimationHelper {
             }
         }
         if (animAttr != 0) {
-            if (overrideType == ANIM_FROM_STYLE && !isTask) {
-                final TransitionInfo.AnimationOptions.CustomActivityTransition customTransition =
-                        getCustomActivityTransition(animAttr, options);
+            final TransitionInfo.AnimationOptions.CustomActivityTransition customTransition =
+                    (overrideType == ANIM_FROM_STYLE && !isTask)
+                            ? getCustomActivityTransition(animAttr, options) : null;
+            a = ExtActivityTransition.createAnimationIfNeeded(
+                    animAttr, isTask, isFreeform, translucent, isDreamTransition,
+                    wallpaperTransit, overrideType, options, customTransition);
+            if (a != null) {
+                // 使用自定义视差转场
+            } else if (overrideType == ANIM_FROM_STYLE && !isTask) {
                 if (customTransition != null) {
                     a = loadCustomActivityTransition(
                             customTransition, options, enter, transitionAnimation);
