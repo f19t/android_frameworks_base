@@ -16,9 +16,13 @@
 
 package com.android.systemui.ext.volume.ui
 
+import android.animation.ValueAnimator
+import androidx.compose.animation.core.Animatable
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement.spacedBy
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -35,12 +39,25 @@ import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.util.VelocityTracker
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.paneTitle
 import androidx.compose.ui.semantics.semantics
@@ -51,16 +68,66 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.android.systemui.ext.ui.ExtColors
+import com.android.systemui.ext.ui.ExtHaptics
+import com.android.systemui.ext.ui.ExtMotion
 import com.android.systemui.ext.ui.extPressScale
 import java.text.NumberFormat
+import kotlinx.coroutines.launch
 
-/** 贴近屏幕底部的弹窗。点卡片以外的地方关闭。 */
+/** 贴近屏幕底部的弹窗。支持弹簧滑出、跟手下拉关闭与向上 15% 阻力回弹。 */
 @Composable
 fun BottomCard(title: String, onDismiss: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
     val colors = ExtColors.current
+    val dark = isSystemInDarkTheme()
+    val view = LocalView.current
+    val density = LocalDensity.current
+    val scope = rememberCoroutineScope()
+    val currentOnDismiss by rememberUpdatedState(onDismiss)
+    val defaultOffsetPx = with(density) { DEFAULT_SHEET_OFFSET.toPx() }
+    var sheetHeightPx by remember { mutableFloatStateOf(defaultOffsetPx) }
+    val offsetY = remember {
+        Animatable(if (ValueAnimator.areAnimatorsEnabled()) defaultOffsetPx else 0f)
+    }
+    var dismissing by remember { mutableStateOf(false) }
+
+    LaunchedEffect(Unit) {
+        if (ValueAnimator.areAnimatorsEnabled()) {
+            offsetY.animateTo(0f, ExtMotion.open())
+        } else {
+            offsetY.snapTo(0f)
+        }
+    }
+
+    fun dismissWithMotion(initialVelocity: Float = 0f, fromDrag: Boolean = false) {
+        if (dismissing) return
+        dismissing = true
+        if (fromDrag) ExtHaptics.thresholdCancel(view)
+        if (!ValueAnimator.areAnimatorsEnabled()) {
+            currentOnDismiss()
+            return
+        }
+        scope.launch {
+            offsetY.animateTo(
+                targetValue = sheetHeightPx.coerceAtLeast(defaultOffsetPx),
+                animationSpec = ExtMotion.close(),
+                initialVelocity = initialVelocity,
+            )
+            currentOnDismiss()
+        }
+    }
+
+    val scrimBase = if (dark) SCRIM_DARK else SCRIM_LIGHT
     Box(
         Modifier.fillMaxSize()
-            .pointerInput(onDismiss) { detectTapGestures { onDismiss() } }
+            .graphicsLayer {
+                val p = (1f - offsetY.value / sheetHeightPx.coerceAtLeast(1f)).coerceIn(0f, 1f)
+                alpha = p
+            }
+            .background(scrimBase)
+            .pointerInput(Unit) { detectTapGestures { dismissWithMotion() } },
+    )
+    Box(
+        Modifier.fillMaxSize()
             .windowInsetsPadding(WindowInsets.safeDrawing)
             .padding(start = 12.dp, end = 12.dp, top = 12.dp, bottom = 28.dp),
         contentAlignment = Alignment.BottomCenter,
@@ -68,8 +135,54 @@ fun BottomCard(title: String, onDismiss: () -> Unit, content: @Composable Column
         Column(
             Modifier.widthIn(max = MAX_WIDTH)
                 .fillMaxWidth()
+                .onSizeChanged { size ->
+                    if (size.height > 0) sheetHeightPx = size.height.toFloat()
+                }
+                .graphicsLayer { translationY = offsetY.value }
                 // 点在卡片空白处不关闭
                 .pointerInput(Unit) { detectTapGestures {} }
+                .pointerInput(Unit) {
+                    var rawOffset = 0f
+                    val velocityTracker = VelocityTracker()
+                    detectVerticalDragGestures(
+                        onDragStart = {
+                            if (dismissing) return@detectVerticalDragGestures
+                            rawOffset = offsetY.value
+                            velocityTracker.resetTracking()
+                            scope.launch { offsetY.stop() }
+                        },
+                        onVerticalDrag = { change, amount ->
+                            if (dismissing) return@detectVerticalDragGestures
+                            rawOffset += amount
+                            velocityTracker.addPosition(change.uptimeMillis, change.position)
+                            change.consume()
+                            val visual = if (rawOffset < 0f) rawOffset * OVERDRAG_FACTOR else rawOffset
+                            scope.launch { offsetY.snapTo(visual) }
+                        },
+                        onDragEnd = {
+                            if (dismissing) return@detectVerticalDragGestures
+                            val vy = velocityTracker.calculateVelocity().y
+                            val dismissVelocity = DISMISS_VELOCITY.toPx()
+                            val dismissDistance = DISMISS_DISTANCE.toPx()
+                            if (vy > dismissVelocity || rawOffset > dismissDistance) {
+                                dismissWithMotion(initialVelocity = vy, fromDrag = true)
+                            } else {
+                                scope.launch {
+                                    offsetY.animateTo(
+                                        0f,
+                                        ExtMotion.close(),
+                                        initialVelocity = vy,
+                                    )
+                                }
+                            }
+                        },
+                        onDragCancel = {
+                            if (!dismissing) {
+                                scope.launch { offsetY.animateTo(0f, ExtMotion.close()) }
+                            }
+                        },
+                    )
+                }
                 .clip(RoundedCornerShape(32.dp))
                 .background(colors.sheet)
                 .semantics { paneTitle = title }
@@ -163,13 +276,17 @@ private fun CardButton(
     onClick: () -> Unit,
     modifier: Modifier,
 ) {
+    val view = LocalView.current
     Box(
         modifier
             .extPressScale()
             .heightIn(min = 48.dp)
             .clip(RoundedCornerShape(24.dp))
             .background(background)
-            .clickable(role = Role.Button, onClick = onClick)
+            .clickable(role = Role.Button) {
+                ExtHaptics.click(view)
+                onClick()
+            }
             .padding(horizontal = 16.dp),
         contentAlignment = Alignment.Center,
     ) {
@@ -181,3 +298,9 @@ private fun text(size: Int, lineHeight: Int, weight: FontWeight) =
     TextStyle(fontSize = size.sp, lineHeight = lineHeight.sp, fontWeight = weight)
 
 private val MAX_WIDTH = 480.dp
+private val DEFAULT_SHEET_OFFSET = 360.dp
+private val DISMISS_DISTANCE = 110.dp
+private val DISMISS_VELOCITY = 300.dp
+private const val OVERDRAG_FACTOR = 0.15f
+private val SCRIM_LIGHT = Color(0x6B0A0C12)
+private val SCRIM_DARK = Color(0x99000000)

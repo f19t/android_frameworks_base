@@ -16,6 +16,7 @@
 
 package com.android.systemui.ext.volume.ui
 
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -44,12 +45,14 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.android.systemui.ext.ui.ExtColors
+import com.android.systemui.ext.ui.ExtHaptics
 import com.android.systemui.ext.ui.ExtMotion
 import com.android.systemui.ext.ui.VerticalSlider
 import com.android.systemui.ext.ui.extPressScale
@@ -143,6 +146,7 @@ private fun RingerButton(
     onClick: (RingerOption) -> Unit,
 ) {
     val colors = ExtColors.current
+    val view = LocalView.current
     Row(
         Modifier.clip(SHAPE)
             .background(colors.glass)
@@ -154,17 +158,27 @@ private fun RingerButton(
                 current.icon,
                 stringResource(R.string.ext_volume_ringer, stringResource(current.label)),
                 onClick = { onClick(current) },
+                onHaptic = { ExtHaptics.segment(view) },
             )
             return@Row
         }
         options.forEach { option ->
             val selected = option.mode == current.mode
+            val bg by
+                animateColorAsState(
+                    if (selected) colors.accent else colors.accent.copy(alpha = 0f),
+                    ExtMotion.fade(),
+                    label = "ringerBg",
+                )
             Box(
                 Modifier.extPressScale()
                     .size(BUTTON)
                     .clip(CircleShape)
-                    .background(if (selected) colors.accent else Color.Transparent)
-                    .selectable(selected, role = Role.RadioButton) { onClick(option) },
+                    .background(bg)
+                    .selectable(selected, role = Role.RadioButton) {
+                        ExtHaptics.segment(view)
+                        onClick(option)
+                    },
                 contentAlignment = Alignment.Center,
             ) {
                 Icon(
@@ -179,12 +193,21 @@ private fun RingerButton(
 }
 
 @Composable
-private fun CircleButton(icon: Int, label: String, onClick: () -> Unit) {
+private fun CircleButton(
+    icon: Int,
+    label: String,
+    onClick: () -> Unit,
+    onHaptic: (() -> Unit)? = null,
+) {
+    val view = LocalView.current
     Box(
         Modifier.extPressScale()
             .size(BUTTON)
             .clip(CircleShape)
-            .clickable(role = Role.Button, onClick = onClick),
+            .clickable(role = Role.Button) {
+                if (onHaptic != null) onHaptic() else ExtHaptics.click(view)
+                onClick()
+            },
         contentAlignment = Alignment.Center,
     ) {
         Icon(painterResource(icon), label, Modifier.size(ICON), tint = ExtColors.current.text)
