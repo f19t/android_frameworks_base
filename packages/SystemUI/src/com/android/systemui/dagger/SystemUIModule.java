@@ -243,6 +243,7 @@ import javax.inject.Named;
         DisplayModule.class,
         RootDozeModule.class,
         DreamModule.class,
+        com.android.systemui.ext.splitshade.ExtSplitShadeModule.class,
         EventLogModule.class,
         FalsingModule.class,
         ExtMediaModule.class,

@@ -115,6 +115,8 @@ import com.android.systemui.deviceentry.domain.interactor.DeviceEntryFaceAuthInt
 import com.android.systemui.doze.DozeLog;
 import com.android.systemui.dump.DumpManager;
 import com.android.systemui.dump.DumpsysTableLogger;
+import com.android.systemui.ext.splitshade.SplitShade;
+import com.android.systemui.ext.splitshade.SplitShadeSwipeHelper;
 import com.android.systemui.fragments.FragmentService;
 import com.android.systemui.keyguard.KeyguardUnlockAnimationController;
 import com.android.systemui.keyguard.domain.interactor.KeyguardClockInteractor;
@@ -338,6 +340,7 @@ public final class NotificationPanelViewController implements
     private final AlternateBouncerInteractor mAlternateBouncerInteractor;
     private final QuickSettingsControllerImpl mQsController;
     private final TouchHandler mTouchHandler = new TouchHandler();
+    private final SplitShadeSwipeHelper mSplitShadeSwipeHelper;
     private final BlurConfig mBlurConfig;
     private final WindowRootViewBlurInteractor mWindowRootViewBlurInteractor;
 
@@ -825,6 +828,77 @@ public final class NotificationPanelViewController implements
         }
 
         mView.setOnApplyWindowInsetsListener((v, insets) -> onApplyShadeWindowInsets(insets));
+        mSplitShadeSwipeHelper = new SplitShadeSwipeHelper(
+                mView,
+                new SplitShadeSwipeHelper.Host() {
+                    @Override
+                    public boolean isEligible() {
+                        return SplitShade.getEnabled()
+                                && !mSplitShadeEnabled
+                                && mBarState == SHADE
+                                && isShadeFullyExpanded()
+                                && !isExpandingOrCollapsing()
+                                && !mQsController.isCustomizing()
+                                && !mQsController.isShowingDetail()
+                                && mCentralSurfaces != null
+                                && !mCentralSurfaces.isBouncerShowing()
+                                && (mHeadsUpTouchHelper == null
+                                        || !mHeadsUpTouchHelper.isTrackingHeadsUp());
+                    }
+
+                    @Override
+                    public boolean isQsExpanded() {
+                        return mQsController.getExpanded();
+                    }
+
+                    @Override
+                    public View getNotificationView() {
+                        return mNotificationStackScrollLayoutController.getView();
+                    }
+
+                    @Override
+                    public View getQsFrame() {
+                        return mQsController.getQsFrame();
+                    }
+
+                    @Override
+                    public boolean isBlockedByNotification(float rawX, float rawY) {
+                        ExpandableView child =
+                                mNotificationStackScrollLayoutController.getChildAtRawPosition(
+                                        rawX, rawY);
+                        if (child instanceof ExpandableNotificationRow) {
+                            return ((ExpandableNotificationRow) child)
+                                    .canExpandableViewBeDismissed();
+                        }
+                        return child != null
+                                && child.getClass().getSimpleName().contains("Media");
+                    }
+
+                    @Override
+                    public void cancelNotificationLongPress() {
+                        mNotificationStackScrollLayoutController.cancelLongPress();
+                    }
+
+                    @Override
+                    public void onSwitchStart() {
+                        mQsController.beginHorizontalSwitch();
+                    }
+
+                    @Override
+                    public void onSwitchProgressChanged() {
+                        mQsController.updateExpansion();
+                    }
+
+                    @Override
+                    public void onSwitchFinished(boolean expandQs) {
+                        mQsController.finishHorizontalSwitch(expandQs);
+                    }
+
+                    @Override
+                    public void onSwitchCanceled() {
+                        mQsController.cancelHorizontalSwitch();
+                    }
+                });
 
         if (DEBUG_DRAWABLE) {
             mView.getOverlay().add(new DebugDrawable(this, mView,
@@ -1275,7 +1349,15 @@ public final class NotificationPanelViewController implements
 
     @Override
     public void animateCollapseQs(boolean fullyCollapse) {
-        if (mSplitShadeEnabled) {
+        if (mSplitShadeEnabled || (SplitShade.getEnabled() && mBarState != KEYGUARD)) {
+            if (mQsController.isCustomizing()) {
+                mQsController.closeQsCustomizer();
+                return;
+            }
+            if (mQsController.isShowingDetail()) {
+                mQsController.closeQsDetail();
+                return;
+            }
             collapse(true, false, 1.0f);
         } else {
             mQsController.animateCloseQs(fullyCollapse);
@@ -1284,6 +1366,7 @@ public final class NotificationPanelViewController implements
 
     @Override
     public void resetViews(boolean animate) {
+        mSplitShadeSwipeHelper.cancel();
         mGutsManager.closeAndSaveGuts(true /* leavebehind */, true /* force */,
                 true /* controls */, -1 /* x */, -1 /* y */, true /* resetMenu */);
         if (animate && !isFullyCollapsed()) {
@@ -1730,6 +1813,10 @@ public final class NotificationPanelViewController implements
     //TODO(b/270981268): allow cancelling back animation mid-flight
     @Override
     public void onBackPressed() {
+        if (SplitShade.getEnabled() && mBarState != KEYGUARD && mQsController.getExpanded()) {
+            animateCollapseQs(true);
+            return;
+        }
         closeQsIfPossible();
     }
 
@@ -3570,10 +3657,11 @@ public final class NotificationPanelViewController implements
             // TODO: maybe add a listener for barstate
             mBarState = statusBarState;
             mQsController.setBarState(statusBarState);
+            mSplitShadeSwipeHelper.cancel();
 
             boolean fromShadeToKeyguard = statusBarState == KEYGUARD
                     && (oldState == SHADE || oldState == SHADE_LOCKED);
-            if (mSplitShadeEnabled && fromShadeToKeyguard) {
+            if ((mSplitShadeEnabled || SplitShade.getEnabled()) && fromShadeToKeyguard) {
                 // user can go to keyguard from different shade states and closing animation
                 // may not fully run - we always want to make sure we close QS when that happens
                 // as we never need QS open in fresh keyguard state
@@ -3857,6 +3945,10 @@ public final class NotificationPanelViewController implements
                 return true;
             }
 
+            if (mSplitShadeSwipeHelper.onInterceptTouchEvent(event)) {
+                return true;
+            }
+
             if (!isFullyCollapsed() && mQsController.onIntercept(event)) {
                 debugLog("onQsIntercept true");
                 mShadeLog.v("NotificationPanelViewController MotionEvent intercepted: "
@@ -4073,6 +4165,9 @@ public final class NotificationPanelViewController implements
                     && event.getDownTime() == mStatusBarLongPressDowntime) {
                 mShadeLog.d("Touch has same down time as Status Bar long press. Ignoring.");
                 return false;
+            }
+            if (mSplitShadeSwipeHelper.onTouchEvent(event)) {
+                return true;
             }
             if (!mHeadsUpTouchHelper.isTrackingHeadsUp() && mQsController.handleTouch(
                     event, isFullyCollapsed(), isShadeOrQsHeightAnimationRunning())) {
