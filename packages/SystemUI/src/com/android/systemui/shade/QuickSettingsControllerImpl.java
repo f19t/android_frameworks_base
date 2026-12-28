@@ -78,6 +78,7 @@ import com.android.systemui.deviceentry.domain.interactor.DeviceEntryFaceAuthInt
 import com.android.systemui.display.dagger.ReferenceSysUIDisplaySubcomponent;
 import com.android.systemui.dump.DumpManager;
 import com.android.systemui.ext.controlcenter.ControlCenter;
+import com.android.systemui.ext.splitshade.SplitShade;
 import com.android.systemui.fragments.FragmentHostManager;
 import com.android.systemui.media.controls.domain.pipeline.MediaDataManager;
 import com.android.systemui.media.controls.ui.controller.MediaHierarchyManager;
@@ -639,15 +640,19 @@ public class QuickSettingsControllerImpl implements QuickSettingsController, Dum
         float region = w * 1.f / 4.f; // TODO overlay region fraction?
         boolean showQsOverride = false;
 
-        switch (mOneFingerQuickSettingsIntercept) {
-            case 1: // Right side pulldown
-                showQsOverride = mQs.getView().isLayoutRtl() ? x < region : w - region < x;
-                break;
-            case 2: // Left side pulldown
-                showQsOverride = mQs.getView().isLayoutRtl() ? w - region < x : x < region;
-                break;
+        if (SplitShade.getEnabled()) {
+            showQsOverride = SplitShade.opensQuickSettings(event, mQs.getView(), mBarState);
+        } else {
+            switch (mOneFingerQuickSettingsIntercept) {
+                case 1: // Right side pulldown
+                    showQsOverride = mQs.getView().isLayoutRtl() ? x < region : w - region < x;
+                    break;
+                case 2: // Left side pulldown
+                    showQsOverride = mQs.getView().isLayoutRtl() ? w - region < x : x < region;
+                    break;
+            }
+            showQsOverride &= mBarState == StatusBarState.SHADE;
         }
-        showQsOverride &= mBarState == StatusBarState.SHADE;
 
         return twoFingerDrag || showQsOverride || stylusButtonClickDrag || mouseButtonClickDrag;
     }
@@ -761,6 +766,12 @@ public class QuickSettingsControllerImpl implements QuickSettingsController, Dum
         mShadeTouchableRegionManager.updateRegionForNotch(mInterceptRegion);
         final boolean onHeader = mInterceptRegion.contains((int) x, (int) y);
 
+        if (SplitShade.getEnabled()) {
+            return SplitShade.shouldInterceptQuickSettings(
+                    keyguardShowing, getExpanded(), onHeader, x, yDiff,
+                    mQsFrame, isTouchInQsArea(x, y));
+        }
+
         if (getExpanded()) {
             return onHeader || (yDiff < 0 && isTouchInQsArea(x, y));
         } else {
@@ -770,7 +781,7 @@ public class QuickSettingsControllerImpl implements QuickSettingsController, Dum
 
     /** Returns amount header should be translated */
     private float getHeaderTranslation() {
-        if (mSplitShadeEnabled) {
+        if (mSplitShadeEnabled || SplitShade.getHorizontalSwitching()) {
             // in split shade QS don't translate, just (un)squish and overshoot
             return 0;
         }
@@ -819,6 +830,52 @@ public class QuickSettingsControllerImpl implements QuickSettingsController, Dum
         if (mQs != null) {
             mQs.closeCustomizer();
         }
+    }
+
+    FrameLayout getQsFrame() {
+        return mQsFrame;
+    }
+
+    boolean isShowingDetail() {
+        return isQsFragmentCreated() && mQs.isShowingDetail();
+    }
+
+    void closeQsDetail() {
+        if (mQs != null) {
+            mQs.closeDetail();
+        }
+    }
+
+    void beginHorizontalSwitch() {
+        cancelExpansionAnimation();
+        setListening(true);
+        if (!mSplitShadeEnabled) {
+            mNotificationStackScrollLayoutController.setShouldShowShelfOnly(false);
+        }
+        if (mQs != null) {
+            mQs.setExpanded(true);
+        }
+        updateExpansion();
+    }
+
+    void finishHorizontalSwitch(boolean expandQs) {
+        cancelExpansionAnimation();
+        setExpandImmediate(false);
+        if (!mSplitShadeEnabled) {
+            mNotificationStackScrollLayoutController.setShouldShowShelfOnly(expandQs);
+        }
+        float target = expandQs ? getMaxExpansionHeight() : getMinExpansionHeight();
+        setExpansionHeight(target);
+        updateQsState();
+        updateExpansion();
+    }
+
+    void cancelHorizontalSwitch() {
+        if (!mSplitShadeEnabled) {
+            mNotificationStackScrollLayoutController.setShouldShowShelfOnly(getExpanded());
+        }
+        updateQsState();
+        updateExpansion();
     }
 
     /** Returns whether touches from the notification panel should be disallowed */
@@ -1091,8 +1148,9 @@ public class QuickSettingsControllerImpl implements QuickSettingsController, Dum
     /** update expanded state of QS */
     void updateExpansion() {
         if (mQs == null) return;
+        final boolean horizontalSwitching = SplitShade.getHorizontalSwitching();
         final float squishiness;
-        if ((isExpandImmediate() || getExpanded()) && !mSplitShadeEnabled) {
+        if ((isExpandImmediate() || getExpanded() || horizontalSwitching) && !mSplitShadeEnabled) {
             squishiness = 1;
         } else if (mTransitioningToFullShadeProgress > 0.0f) {
             squishiness = mLockscreenShadeTransitionController.getQsSquishTransitionFraction();
@@ -1103,8 +1161,10 @@ public class QuickSettingsControllerImpl implements QuickSettingsController, Dum
                     .getNotificationSquishinessFraction();
         }
         final float qsExpansionFraction = computeExpansionFraction();
-        final float adjustedExpansionFraction = mSplitShadeEnabled
-                ? 1f : computeExpansionFraction();
+        final float adjustedExpansionFraction = (mSplitShadeEnabled || horizontalSwitching)
+                ? 1f : qsExpansionFraction;
+        final float effectiveQsFraction = horizontalSwitching
+                ? SplitShade.getHorizontalProgress() : qsExpansionFraction;
         mQs.setQsExpansion(
                 adjustedExpansionFraction,
                 mShadeExpandedFraction,
@@ -1115,13 +1175,13 @@ public class QuickSettingsControllerImpl implements QuickSettingsController, Dum
                 && mPanelViewControllerLazy.get().mAnimateBack) {
             mPanelViewControllerLazy.get().adjustBackAnimationScale(adjustedExpansionFraction);
         }
-        mMediaHierarchyManager.setQsExpansion(qsExpansionFraction);
-        int qsPanelBottomY = calculateBottomPosition(qsExpansionFraction);
-        mScrimController.setQsPosition(qsExpansionFraction, qsPanelBottomY);
+        mMediaHierarchyManager.setQsExpansion(effectiveQsFraction);
+        int qsPanelBottomY = calculateBottomPosition(effectiveQsFraction);
+        mScrimController.setQsPosition(effectiveQsFraction, qsPanelBottomY);
         setClippingBounds();
 
         if (!SceneContainerFlag.isEnabled()) {
-            if (mSplitShadeEnabled) {
+            if (mSplitShadeEnabled || horizontalSwitching) {
                 // In split shade we want to pretend that QS are always collapsed so their
                 // behaviour and interactions don't influence notifications as they do in portrait.
                 // But we want to set 0 explicitly in case we're rotating from non-split shade with
@@ -1133,7 +1193,7 @@ public class QuickSettingsControllerImpl implements QuickSettingsController, Dum
             }
         }
 
-        mDepthController.setQsPanelExpansion(qsExpansionFraction);
+        mDepthController.setQsPanelExpansion(effectiveQsFraction);
         mStatusBarKeyguardViewManager.setQsExpansion(qsExpansionFraction);
         mShadeRepository.setQsExpansion(qsExpansionFraction);
 
@@ -1143,14 +1203,15 @@ public class QuickSettingsControllerImpl implements QuickSettingsController, Dum
                 : mShadeExpandedFraction;
         mShadeHeaderController.setShadeExpandedFraction(shadeExpandedFraction);
         mShadeHeaderController.setQsExpandedFraction(
-                ControlCenter.updateHeader(mPanelView, qsExpansionFraction));
+                ControlCenter.updateHeader(mPanelView, effectiveQsFraction));
         mShadeHeaderController.setQsVisible(mVisible);
 
         // Update the light bar
         mLightBarController.setQsExpanded(mFullyExpanded);
 
         // Update full screen state
-        setQsFullScreen(/* qsFullScreen = */ mFullyExpanded && !mSplitShadeEnabled);
+        setQsFullScreen(
+                /* qsFullScreen = */ mFullyExpanded && !mSplitShadeEnabled && !horizontalSwitching);
     }
 
     float getLockscreenShadeDragProgress() {
@@ -1241,7 +1302,8 @@ public class QuickSettingsControllerImpl implements QuickSettingsController, Dum
      * as well based on the bounds of the shade and QS state.
      */
     void setClippingBounds() {
-        float qsExpansionFraction = computeExpansionFraction();
+        final boolean horizontalSwitching = SplitShade.getHorizontalSwitching();
+        float qsExpansionFraction = horizontalSwitching ? 0f : computeExpansionFraction();
         final int qsPanelBottomY = calculateBottomPosition(qsExpansionFraction);
         int top = calculateTopClippingBound(qsPanelBottomY);
         // Split shade has no QQS
@@ -1252,7 +1314,7 @@ public class QuickSettingsControllerImpl implements QuickSettingsController, Dum
             qqsVisible = !mSplitShadeEnabled && qsExpansionFraction == 0 && qsPanelBottomY > 0;
         }
 
-        final boolean qsVisible = qsExpansionFraction > 0;
+        final boolean qsVisible = horizontalSwitching || qsExpansionFraction > 0;
         final boolean qsOrQqsVisible = qqsVisible || qsVisible;
 
         int bottom = calculateBottomClippingBound(top);
@@ -1366,7 +1428,7 @@ public class QuickSettingsControllerImpl implements QuickSettingsController, Dum
                         mDisplayRightInset,
                         clipBottom,
                         radius,
-                        qsVisible && !mSplitShadeEnabled,
+                        qsVisible && !mSplitShadeEnabled && !SplitShade.getHorizontalSwitching(),
                         mIsFullWidth);
             }
 
@@ -1465,6 +1527,9 @@ public class QuickSettingsControllerImpl implements QuickSettingsController, Dum
         if (mSplitShadeEnabled) {
             return keyguardShowing
                     ? keyguardNotificationStaticPadding : 0;
+        }
+        if (SplitShade.getHorizontalSwitching() && !keyguardShowing) {
+            return mQuickQsHeaderHeight;
         }
         if (keyguardShowing && (isExpandImmediate()
                 || isShadeExpanding && getExpandedWhenExpandingStarted())) {
@@ -1714,7 +1779,8 @@ public class QuickSettingsControllerImpl implements QuickSettingsController, Dum
                     mRemoteInputManager.isRemoteInputActive());
         }
         boolean expandedShadeCollapsedQs = mShadeExpandedFraction == 1f
-                && mBarState != KEYGUARD && collapsedQs && expansionEnabled;
+                && mBarState != KEYGUARD && collapsedQs && expansionEnabled
+                && !SplitShade.getEnabled();
         if (action == MotionEvent.ACTION_DOWN && expandedShadeCollapsedQs) {
             // Down in the empty area while fully expanded - go to QS.
             mShadeLog.logMotionEvent(event, "handleQsTouch: down action, QS tracking enabled");
@@ -2426,7 +2492,7 @@ public class QuickSettingsControllerImpl implements QuickSettingsController, Dum
         @Override
         public void onOverscrollTopChanged(float amount, boolean isRubberbanded) {
             // When in split shade, overscroll shouldn't carry through to QS
-            if (mSplitShadeEnabled) {
+            if (mSplitShadeEnabled || SplitShade.getEnabled()) {
                 return;
             }
             cancelExpansionAnimation();
@@ -2444,7 +2510,7 @@ public class QuickSettingsControllerImpl implements QuickSettingsController, Dum
         @Override
         public void flingTopOverscroll(float velocity, boolean open) {
             // in split shade mode we want to expand/collapse QS only when touch happens within QS
-            if (isSplitShadeAndTouchXOutsideQs(mInitialTouchX)) {
+            if (SplitShade.getEnabled() || isSplitShadeAndTouchXOutsideQs(mInitialTouchX)) {
                 return;
             }
             mLastOverscroll = 0f;

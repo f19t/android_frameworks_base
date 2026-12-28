@@ -124,6 +124,7 @@ import com.android.systemui.dump.DumpManager
 import com.android.systemui.ext.controlcenter.ControlCenter
 import com.android.systemui.ext.controlcenter.ControlCenterViewModel
 import com.android.systemui.ext.controlcenter.ui.ControlCenterContent
+import com.android.systemui.ext.splitshade.SplitShade
 import com.android.systemui.initOnBackPressedDispatcherOwner
 import com.android.systemui.keyboard.shortcut.ui.composable.InteractionsConfig
 import com.android.systemui.keyboard.shortcut.ui.composable.ProvideShortcutHelperIndication
@@ -772,7 +773,7 @@ constructor(
                         BrightnessSlider(viewModel, layoutState)
                     }
                 }
-                if (viewModel.isQsEnabled) {
+                if (viewModel.isQsEnabled && !SplitShade.enabled) {
                     Box(
                         modifier =
                             Modifier.collapseExpandSemanticAction(

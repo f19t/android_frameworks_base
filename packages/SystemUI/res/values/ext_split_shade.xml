@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- 设置 App 据此判断系统是否包含通知与控制中心分离 -->
+    <bool name="config_ext_split_shade">true</bool>
+</resources>

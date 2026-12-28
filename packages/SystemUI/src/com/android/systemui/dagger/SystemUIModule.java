@@ -244,6 +244,7 @@ import javax.inject.Named;
         RootDozeModule.class,
         DreamModule.class,
         com.android.systemui.ext.controlcenter.ExtControlCenterModule.class,
+        com.android.systemui.ext.splitshade.ExtSplitShadeModule.class,
         EventLogModule.class,
         FalsingModule.class,
         ExtMediaModule.class,
