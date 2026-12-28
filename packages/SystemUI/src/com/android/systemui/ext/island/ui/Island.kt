@@ -38,6 +38,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
@@ -46,9 +47,11 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -59,9 +62,12 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.util.lerp
 import com.android.systemui.ext.island.IslandColors
 import com.android.systemui.ext.island.IslandItem
+import com.android.systemui.ext.ui.ExtHaptics
 import com.android.systemui.ext.ui.ExtMotion
+import com.android.systemui.ext.ui.extPressScale
 import kotlin.math.roundToInt
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.launch
 
 /** 岛的显示状态，由窗口一侧写入，界面读取。 */
 @Stable
@@ -112,6 +118,7 @@ fun Island(
     val others = shown.drop(1)
 
     val density = LocalDensity.current
+    val view = LocalView.current
     val windowReady = state.windowHeight > state.collapsedWindowHeight
     val wantExpanded = show && state.expanded && windowReady
 
@@ -172,6 +179,7 @@ fun Island(
             Box(
                 Modifier.fillMaxSize()
                     .clickable(remember { MutableInteractionSource() }, indication = null) {
+                        ExtHaptics.thresholdCancel(view)
                         onExpandedChange(false)
                     }
             )
@@ -184,31 +192,42 @@ fun Island(
                     expand = { expand.value },
                     pillWidth = { animatedPillWidth },
                     onPillWidth = { pillWidth = it },
-                    onClick = { onExpandedChange(true) },
+                    onClick = {
+                        ExtHaptics.thresholdConfirm(view)
+                        onExpandedChange(true)
+                    },
                     onOpen = {
+                        ExtHaptics.click(view)
                         primary.onOpen?.invoke()
                         onExpandedChange(false)
                     },
                     canOpen = primary.onOpen != null,
                     expanded = state.expanded,
-                    onDismiss = { onExpandedChange(false) },
+                    onDismiss = {
+                        ExtHaptics.thresholdCancel(view)
+                        onExpandedChange(false)
+                    },
                 )
                 Box(
-                    Modifier.graphicsLayer {
+                    Modifier.extPressScale(others.isNotEmpty() && !state.expanded)
+                        .graphicsLayer {
                             alpha = secondaryAlpha * (1f - expand.value * 3f).coerceIn(0f, 1f)
                         }
                         .clip(CircleShape)
                         .background(IslandColors.Surface)
                         .clickable(enabled = others.isNotEmpty() && !state.expanded) {
+                            ExtHaptics.thresholdConfirm(view)
                             onExpandedChange(true)
                         }
                 ) {
                     others.firstOrNull()?.let { SecondaryContent(it) }
                 }
-                others.take(MAX_CARDS - 1).forEach { item ->
+                others.take(MAX_CARDS - 1).forEachIndexed { index, item ->
                     Box(
-                        Modifier.graphicsLayer {
-                                val p = ((expand.value - 0.35f) / 0.65f).coerceIn(0f, 1f)
+                        Modifier.extPressScale(state.expanded && item.onOpen != null)
+                            .graphicsLayer {
+                                val start = 0.25f + index * 0.13f
+                                val p = ((expand.value - start) / (1f - start)).coerceIn(0f, 1f)
                                 alpha = p
                                 translationY = -24.dp.toPx() * (1f - p)
                             }
@@ -224,6 +243,7 @@ fun Island(
                                 indication = null,
                                 enabled = state.expanded && item.onOpen != null,
                             ) {
+                                ExtHaptics.click(view)
                                 item.onOpen?.invoke()
                                 onExpandedChange(false)
                             }
@@ -299,6 +319,11 @@ private fun PrimarySurface(
 ) {
     val description = listOfNotNull(item.title, item.subtitle).joinToString("，")
     val dismiss by rememberUpdatedState(onDismiss)
+    val scope = rememberCoroutineScope()
+    val dragOffset = remember { Animatable(0f) }
+    LaunchedEffect(expanded) {
+        if (!expanded) dragOffset.snapTo(0f)
+    }
     Layout(
         content = {
             // 收起时的内容
@@ -330,8 +355,14 @@ private fun PrimarySurface(
             }
         },
         modifier =
-            Modifier.graphicsLayer {
+            Modifier.extPressScale(!expanded)
+                .graphicsLayer {
                     clip = true
+                    val dy = dragOffset.value
+                    translationY = dy
+                    val dragScale = (1f + dy / 900f).coerceIn(0.92f, 1f)
+                    scaleX = dragScale
+                    scaleY = dragScale
                     val r =
                         lerp(
                             IslandDimens.PillHeight.toPx() / 2,
@@ -350,15 +381,41 @@ private fun PrimarySurface(
                     onClick = if (expanded) onOpen else onClick,
                 )
                 .pointerInput(expanded) {
-                    // 展开后往上划收起
+                    // 展开后跟手上下拖：上滑 1:1 并轻缩收起，下滑施加 15% 阻力回弹
                     if (!expanded) return@pointerInput
-                    var total = 0f
+                    var rawOffset = 0f
+                    val velocityTracker = VelocityTracker()
                     detectVerticalDragGestures(
-                        onDragStart = { total = 0f },
+                        onDragStart = {
+                            rawOffset = dragOffset.value
+                            velocityTracker.resetTracking()
+                            scope.launch { dragOffset.stop() }
+                        },
                         onVerticalDrag = { change, amount ->
-                            total += amount
+                            rawOffset += amount
+                            velocityTracker.addPosition(change.uptimeMillis, change.position)
                             change.consume()
-                            if (total < -DismissDistance.toPx()) dismiss()
+                            val visual = if (rawOffset < 0f) rawOffset else rawOffset * OVERDRAG_FACTOR
+                            scope.launch { dragOffset.snapTo(visual) }
+                        },
+                        onDragEnd = {
+                            val vy = velocityTracker.calculateVelocity().y
+                            val dismissVelocity = DismissVelocity.toPx()
+                            val dismissDistance = DismissDistance.toPx()
+                            if (vy < -dismissVelocity || rawOffset < -dismissDistance) {
+                                dismiss()
+                            } else {
+                                scope.launch {
+                                    dragOffset.animateTo(
+                                        0f,
+                                        ExtMotion.close(),
+                                        initialVelocity = vy,
+                                    )
+                                }
+                            }
+                        },
+                        onDragCancel = {
+                            scope.launch { dragOffset.animateTo(0f, ExtMotion.close()) }
                         },
                     )
                 },
@@ -380,5 +437,7 @@ private fun PrimarySurface(
 
 private val CutoutClearance = 8.dp
 private val MaxCardWidth = 420.dp
-private val DismissDistance = 24.dp
+private val DismissDistance = 48.dp
+private val DismissVelocity = 300.dp
+private const val OVERDRAG_FACTOR = 0.15f
 private const val MAX_CARDS = 3
