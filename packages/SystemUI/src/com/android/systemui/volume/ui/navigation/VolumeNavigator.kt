@@ -30,6 +30,10 @@ import com.android.systemui.compose.modifiers.sysUiResTagContainer
 import com.android.systemui.dagger.SysUISingleton
 import com.android.systemui.dagger.qualifiers.Application
 import com.android.systemui.dagger.qualifiers.Main
+import com.android.systemui.ext.volume.VolumeStyle
+import com.android.systemui.ext.volume.ui.AppVolumeCard
+import com.android.systemui.ext.volume.ui.VolumePanelCard
+import com.android.systemui.ext.volume.ui.createCardDialog
 import com.android.systemui.plugins.ActivityStarter
 import com.android.systemui.statusbar.phone.SystemUIDialogFactory
 import com.android.systemui.statusbar.phone.createBottomSheet
@@ -124,6 +128,16 @@ constructor(
     }
 
     private fun createAppVolumePanelDialog(): Dialog {
+        if (VolumeStyle.enabled) {
+            return dialogFactory.createCardDialog { dialog ->
+                val coroutineScope = rememberCoroutineScope()
+                AppVolumeCard(
+                    remember(coroutineScope) {
+                        appVolumePanelViewModelFactory.create(coroutineScope, dialog::dismiss)
+                    }
+                )
+            }
+        }
         return dialogFactory.createBottomSheet(
             content = { dialog ->
                 val coroutineScope = rememberCoroutineScope()
@@ -145,6 +159,21 @@ constructor(
     }
 
     private fun createNewVolumePanelDialog(): Dialog {
+        if (VolumeStyle.enabled) {
+            return dialogFactory.createCardDialog { dialog ->
+                LaunchedEffect(dialog) {
+                    dialog.setOnDismissListener {
+                        uiEventLogger.log(VolumePanelUiEvent.VOLUME_PANEL_GONE)
+                        volumePanelGlobalStateInteractor.setVisible(false)
+                    }
+                }
+                val coroutineScope = rememberCoroutineScope()
+                VolumePanelCard(
+                    remember(coroutineScope) { viewModelFactory.create(coroutineScope) },
+                    activityStarter,
+                )
+            }
+        }
         return dialogFactory.createBottomSheet(
             content = { dialog ->
                 LaunchedEffect(dialog) {

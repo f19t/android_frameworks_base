@@ -33,7 +33,7 @@ import javax.inject.Inject
 class VolumeSlidersComponent
 @Inject
 constructor(
-    private val viewModel: AudioVolumeComponentViewModel,
+    val viewModel: AudioVolumeComponentViewModel,
 ) : ComposeVolumePanelUiComponent {
 
     @Composable

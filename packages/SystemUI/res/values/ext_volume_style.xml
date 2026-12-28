@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 音量条和音量面板的字符串，单独成文件，避免改动上游的 strings.xml -->
+<resources>
+    <!-- 设置 App 据此判断系统是否包含新的音量样式 -->
+    <bool name="config_ext_volume_style">true</bool>
+    <string name="ext_volume_title">Volume</string>
+    <string name="ext_volume_apps">App volume</string>
+    <string name="ext_volume_more">More volume settings</string>
+    <string name="ext_volume_captions">Live Caption</string>
+    <string name="ext_volume_settings">More settings</string>
+    <string name="ext_volume_done">Done</string>
+    <string name="ext_volume_apps_empty">No apps are playing</string>
+    <string name="ext_volume_ringer">Ringer: %1$s</string>
+    <string name="ext_volume_ring">Ring</string>
+    <string name="ext_volume_vibrate">Vibrate</string>
+    <string name="ext_volume_silent">Silent</string>
+    <string name="ext_volume_mute">Mute</string>
+    <string name="ext_volume_unmute">Unmute</string>
+</resources>
