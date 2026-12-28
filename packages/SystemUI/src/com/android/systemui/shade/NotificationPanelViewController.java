@@ -1367,6 +1367,7 @@ public final class NotificationPanelViewController implements
     @Override
     public void resetViews(boolean animate) {
         mSplitShadeSwipeHelper.cancel();
+        mQsController.clearSplitShadeQsSession();
         mGutsManager.closeAndSaveGuts(true /* leavebehind */, true /* force */,
                 true /* controls */, -1 /* x */, -1 /* y */, true /* resetMenu */);
         if (animate && !isFullyCollapsed()) {
@@ -3870,6 +3871,7 @@ public final class NotificationPanelViewController implements
         }
         if (state == STATE_CLOSED) {
             mQsController.setExpandImmediate(false);
+            mQsController.clearSplitShadeQsSession();
             // Close the status bar in the next frame so we can show the end of the animation.
             mView.post(mMaybeHideExpandedRunnable);
         }

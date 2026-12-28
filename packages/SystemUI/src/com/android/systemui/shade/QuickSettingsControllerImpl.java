@@ -48,6 +48,7 @@ import android.util.MathUtils;
 import android.view.Display;
 import android.view.MotionEvent;
 import android.view.VelocityTracker;
+import android.view.View;
 import android.view.ViewConfiguration;
 import android.view.WindowInsets;
 import android.view.WindowManager;
@@ -291,6 +292,8 @@ public class QuickSettingsControllerImpl implements QuickSettingsController, Dum
     private boolean mIsTranslationResettingAnimator;
     /** Whether the current animator is resetting the pulse expansion after a drag down. */
     private boolean mIsPulseExpansionResettingAnimator;
+    /** 分离模式下控制中心独占时隐藏了通知层，需要记住状态以便恢复。 */
+    private boolean mHidNotificationsForSplitShade;
     /** The translation amount for QS for the full shade transition. */
     private float mTranslationForFullShadeTransition;
     /** Should we animate the next bounds update. */
@@ -861,6 +864,7 @@ public class QuickSettingsControllerImpl implements QuickSettingsController, Dum
     void finishHorizontalSwitch(boolean expandQs) {
         cancelExpansionAnimation();
         setExpandImmediate(false);
+        SplitShade.setQsExclusiveSession(expandQs);
         if (!mSplitShadeEnabled) {
             mNotificationStackScrollLayoutController.setShouldShowShelfOnly(expandQs);
         }
@@ -908,6 +912,7 @@ public class QuickSettingsControllerImpl implements QuickSettingsController, Dum
         if (mSplitShadeEnabled) {
             mShadeLog.d("Closing QS while in split shade");
         }
+        SplitShade.setQsExclusiveSession(false);
         cancelExpansionAnimation();
         setExpansionHeight(getMinExpansionHeight());
         // qsExpandImmediate is a safety latch in case we're calling closeQS while we're in the
@@ -1040,6 +1045,23 @@ public class QuickSettingsControllerImpl implements QuickSettingsController, Dum
 
     void setBarState(int barState) {
         mBarState = barState;
+        if (barState == KEYGUARD) {
+            clearSplitShadeQsSession();
+        }
+    }
+
+    /** 退出控制中心独占会话并恢复通知层透明度，避免启动早期 mQs 未创建时出现空指针。 */
+    void clearSplitShadeQsSession() {
+        SplitShade.setQsExclusiveSession(false);
+        if (isQsFragmentCreated()) {
+            setClippingBounds();
+        } else if (mHidNotificationsForSplitShade) {
+            View notifView = mNotificationStackScrollLayoutController.getView();
+            if (notifView != null) {
+                notifView.setTransitionAlpha(1f);
+            }
+            mHidNotificationsForSplitShade = false;
+        }
     }
 
     /** */
@@ -1094,6 +1116,9 @@ public class QuickSettingsControllerImpl implements QuickSettingsController, Dum
     }
 
     void setExpandImmediate(boolean expandImmediate) {
+        if (expandImmediate && SplitShade.getEnabled() && mBarState != KEYGUARD) {
+            SplitShade.setQsExclusiveSession(true);
+        }
         if (expandImmediate != isExpandImmediate()) {
             mShadeLog.logQsExpandImmediateChanged(expandImmediate);
             mShadeRepository.setLegacyExpandImmediate(expandImmediate);
@@ -1164,7 +1189,8 @@ public class QuickSettingsControllerImpl implements QuickSettingsController, Dum
         final float adjustedExpansionFraction = (mSplitShadeEnabled || horizontalSwitching)
                 ? 1f : qsExpansionFraction;
         final float effectiveQsFraction = horizontalSwitching
-                ? SplitShade.getHorizontalProgress() : qsExpansionFraction;
+                ? MathUtils.constrain(SplitShade.getHorizontalProgress(), 0f, 1f)
+                : qsExpansionFraction;
         mQs.setQsExpansion(
                 adjustedExpansionFraction,
                 mShadeExpandedFraction,
@@ -1400,6 +1426,13 @@ public class QuickSettingsControllerImpl implements QuickSettingsController, Dum
             }
             mScrimController.setNotificationBottomRadius(bottomRadius);
         }
+        final float qsFraction = computeExpansionFraction();
+        final boolean hideNotifs = SplitShade.shouldHideNotificationsForQs(
+                mBarState, getExpanded(), isExpandImmediate(), qsFraction);
+        final boolean hideKeyguardNotifs = SplitShade.getEnabled()
+                && !SplitShade.getHorizontalSwitching()
+                && mBarState == KEYGUARD
+                && qsFraction > 0f;
         if (isQsFragmentCreated()) {
             float qsTranslation = 0;
             boolean pulseExpanding = mPulseExpansionHandler.isExpanding();
@@ -1428,7 +1461,8 @@ public class QuickSettingsControllerImpl implements QuickSettingsController, Dum
                         mDisplayRightInset,
                         clipBottom,
                         radius,
-                        qsVisible && !mSplitShadeEnabled && !SplitShade.getHorizontalSwitching(),
+                        qsVisible && !mSplitShadeEnabled
+                                && !SplitShade.getHorizontalSwitching() && !hideNotifs,
                         mIsFullWidth);
             }
 
@@ -1438,7 +1472,28 @@ public class QuickSettingsControllerImpl implements QuickSettingsController, Dum
         // (e.g. portrait tablet) so the rounded corners are not visible at the bottom,
         // in this case they are rendered off-screen
         final int notificationsScrimBottom = mSplitShadeEnabled ? bottom : bottom + radius;
-        mScrimController.setNotificationsBounds(left, top, right, notificationsScrimBottom);
+        if (hideNotifs || hideKeyguardNotifs) {
+            mScrimController.setNotificationsBounds(left, bottom, right, bottom);
+        } else {
+            mScrimController.setNotificationsBounds(left, top, right, notificationsScrimBottom);
+        }
+
+        View notifView = mNotificationStackScrollLayoutController.getView();
+        if (notifView != null) {
+            if (hideNotifs) {
+                notifView.setTransitionAlpha(0f);
+                mHidNotificationsForSplitShade = true;
+            } else if (!SplitShade.getHorizontalSwitching()) {
+                if (hideKeyguardNotifs) {
+                    notifView.setTransitionAlpha(
+                            SplitShade.keyguardNotificationFadeAlpha(mBarState, qsFraction));
+                    mHidNotificationsForSplitShade = true;
+                } else if (mHidNotificationsForSplitShade) {
+                    notifView.setTransitionAlpha(1f);
+                    mHidNotificationsForSplitShade = false;
+                }
+            }
+        }
 
         if (mApplyClippingImmediatelyListener != null) {
             mApplyClippingImmediatelyListener.onQsClippingImmediatelyApplied(clipStatusView,
