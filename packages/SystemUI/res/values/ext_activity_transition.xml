@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Activity 页面视差转场，单独成文件避免改动上游 config.xml -->
+<resources>
+    <!-- 设置 App 据此判断系统是否包含此功能 -->
+    <bool name="config_ext_activity_transition">true</bool>
+</resources>
