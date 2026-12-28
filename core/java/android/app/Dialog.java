@@ -157,6 +157,7 @@ public class Dialog implements DialogInterface, Window.Callback,
     /** A {@link Runnable} to run instead of dismissing when {@link #dismiss()} is called. */
     private Runnable mDismissOverride;
     private OnBackInvokedCallback mDefaultBackCallback;
+    private ExtBottomDialogHelper mExtBottomHelper;
 
     /**
      * Creates a dialog window that uses the default dialog theme.
@@ -349,6 +350,7 @@ public class Dialog implements DialogInterface, Window.Callback,
             restoreSoftInputMode = true;
         }
 
+        mExtBottomHelper = ExtBottomDialogHelper.prepareShow(this, mWindow, mDecor, l);
         mWindowManager.addView(mDecor, l);
         if (restoreSoftInputMode) {
             l.softInputMode &=
@@ -356,6 +358,9 @@ public class Dialog implements DialogInterface, Window.Callback,
         }
 
         mShowing = true;
+        if (mExtBottomHelper != null) {
+            mExtBottomHelper.playEnterAnimation();
+        }
 
         sendShowMessage();
     }
@@ -400,6 +405,10 @@ public class Dialog implements DialogInterface, Window.Callback,
             return;
         }
 
+        if (mExtBottomHelper != null) {
+            mExtBottomHelper.reset();
+            mExtBottomHelper = null;
+        }
         try {
             mWindowManager.removeViewImmediate(mDecor);
         } finally {
@@ -934,6 +943,9 @@ public class Dialog implements DialogInterface, Window.Callback,
      */
     @Override
     public boolean dispatchTouchEvent(@NonNull MotionEvent ev) {
+        if (mExtBottomHelper != null && mExtBottomHelper.onDispatchTouchEvent(ev)) {
+            return true;
+        }
         if (mWindow.superDispatchTouchEvent(ev)) {
             return true;
         }

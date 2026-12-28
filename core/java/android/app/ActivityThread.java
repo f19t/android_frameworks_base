@@ -9378,6 +9378,7 @@ public final class ActivityThread extends ClientTransactionHandler
         ThreadedRenderer.initForSystemProcess();
         ActivityThread thread = new ActivityThread();
         thread.attach(true, 0);
+        ExtBottomDialogHelper.registerSystemProperty();
         return thread;
     }
 
