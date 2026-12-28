@@ -167,11 +167,11 @@ internal object NotificationFooterStyle {
                 ConstraintSet.BOTTOM,
             )
 
-            cs.createHorizontalChain(
+            cs.createHorizontalChainRtl(
                 ConstraintSet.PARENT_ID,
-                ConstraintSet.LEFT,
+                ConstraintSet.START,
                 ConstraintSet.PARENT_ID,
-                ConstraintSet.RIGHT,
+                ConstraintSet.END,
                 intArrayOf(settingsBtn.id, clearAllBtn.id),
                 null,
                 ConstraintSet.CHAIN_PACKED,
