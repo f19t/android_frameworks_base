@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 灵动岛的字符串，单独成文件，避免改动上游的 strings.xml -->
+<resources xmlns:xliff="urn:oasis:names:tc:xliff:document:1.2">
+    <string name="ext_island_minutes"><xliff:g id="count" example="3">%1$d</xliff:g> 分钟</string>
+    <string name="ext_island_stop">停止</string>
+    <string name="ext_island_turn_off">关闭</string>
+    <string name="ext_island_hang_up">挂断</string>
+    <string name="ext_island_ongoing_call">通话中</string>
+    <string name="ext_island_recording">正在录屏</string>
+    <string name="ext_island_sharing">正在共享屏幕</string>
+    <string name="ext_island_sharing_audio">正在共享声音</string>
+    <string name="ext_island_casting">正在投屏</string>
+    <string name="ext_island_casting_to">正在投屏到<xliff:g id="device" example="电视">%1$s</xliff:g></string>
+    <string name="ext_island_charging">正在充电</string>
+    <string name="ext_island_charging_full_in">约 <xliff:g id="time" example="38 分钟">%1$s</xliff:g>后充满</string>
+    <string name="ext_island_charged">已充满</string>
+    <string name="ext_island_headset">耳机已连接</string>
+    <string name="ext_island_torch">手电筒已打开</string>
+    <string name="ext_island_torch_short">开</string>
+</resources>

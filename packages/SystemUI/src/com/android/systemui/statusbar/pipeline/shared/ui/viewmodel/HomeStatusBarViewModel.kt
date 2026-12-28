@@ -29,6 +29,7 @@ import com.android.systemui.dagger.qualifiers.Background
 import com.android.systemui.desktop.domain.interactor.DesktopInteractor
 import com.android.systemui.display.dagger.SystemUIDisplaySubcomponent.DisplayAware
 import com.android.systemui.display.dagger.SystemUIDisplaySubcomponent.DisplayId
+import com.android.systemui.ext.island.IslandStatusBarSpace
 import com.android.systemui.keyguard.domain.interactor.KeyguardInteractor
 import com.android.systemui.keyguard.domain.interactor.KeyguardTransitionInteractor
 import com.android.systemui.keyguard.shared.model.Edge
@@ -442,6 +443,12 @@ constructor(
             )
             .flowOn(bgDispatcher)
 
+    private val canShowChips =
+        IslandStatusBarSpace.canShowChips(
+            thisDisplayId,
+            statusBarVisibilityInteractor.canShowOngoingActivityChips,
+        )
+
     private val chipsVisibilityModel: StateFlow<ChipsVisibilityModel> =
         if (StatusBarHeadline.isEnabled) {
                 flowOf(
@@ -453,7 +460,7 @@ constructor(
             } else {
                 combine(
                         ongoingActivityChipsViewModel.chips,
-                        statusBarVisibilityInteractor.canShowOngoingActivityChips,
+                        canShowChips,
                     ) { chips, canShow ->
                         ChipsVisibilityModel(chips, areChipsAllowed = canShow)
                     }
@@ -554,7 +561,7 @@ constructor(
     private val isAnyChipVisible =
         combine(
             hasOngoingActivityChips,
-            statusBarVisibilityInteractor.canShowOngoingActivityChips,
+            canShowChips,
         ) { hasChips, canShowChips ->
             hasChips && canShowChips
         }

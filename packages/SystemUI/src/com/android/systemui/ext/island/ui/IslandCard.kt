@@ -1,0 +1,330 @@
+/*
+ * Copyright (C) 2026 f19t
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *      http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
+package com.android.systemui.ext.island.ui
+
+import android.text.format.DateUtils
+import androidx.annotation.DrawableRes
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Icon
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.android.systemui.ext.island.IslandAction
+import com.android.systemui.ext.island.IslandColors
+import com.android.systemui.ext.island.IslandIcon
+import com.android.systemui.ext.island.IslandItem
+import com.android.systemui.ext.island.IslandMedia
+import com.android.systemui.ext.media.ExtPlayback
+import com.android.systemui.res.R
+import kotlinx.coroutines.delay
+
+/** 展开后一张卡片的内容，不含底色。[running] 为 false 时不刷新播放进度。 */
+@Composable
+internal fun CardContent(item: IslandItem, running: Boolean, modifier: Modifier = Modifier) {
+    Column(modifier.fillMaxWidth().padding(IslandDimens.CardPadding)) {
+        val media = item.media
+        if (media != null) {
+            MediaCard(item, media, running)
+            return@Column
+        }
+        if (item.progress != null) {
+            ProgressHeader(item)
+            ProgressRail(item.progress, Modifier.padding(top = 16.dp))
+        } else {
+            StandardHeader(item)
+        }
+        if (item.actions.isNotEmpty()) {
+            Row(
+                Modifier.fillMaxWidth().padding(top = 16.dp),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                item.actions.forEach { ActionButton(it, Modifier.weight(1f)) }
+            }
+        }
+    }
+}
+
+@Composable
+private fun StandardHeader(item: IslandItem) {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(14.dp),
+    ) {
+        IconBadge(item)
+        TitleBlock(item.title, item.subtitle, Modifier.weight(1f))
+        item.emphasis?.let {
+            IslandTextView(
+                it,
+                EmphasisStyle.copy(color = item.kind.tint),
+            )
+        }
+    }
+}
+
+/** 有进度的活动，例如打车和外卖：标题放大在左，图标在右。标题太长时按普通字号显示。 */
+@Composable
+private fun ProgressHeader(item: IslandItem) {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(14.dp),
+    ) {
+        Column(Modifier.weight(1f)) {
+            val large = item.title.length <= LARGE_TITLE_MAX
+            Text(
+                item.title,
+                style = if (large) EmphasisStyle else TitleStyle,
+                maxLines = if (large) 1 else 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Subtitle(item.subtitle)
+        }
+        IconBadge(item)
+    }
+}
+
+@Composable
+private fun TitleBlock(title: String, subtitle: String?, modifier: Modifier = Modifier) {
+    Column(modifier) {
+        Text(title, style = TitleStyle, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Subtitle(subtitle)
+    }
+}
+
+@Composable
+private fun Subtitle(text: String?) {
+    if (text.isNullOrBlank()) return
+    Text(
+        text,
+        style = SubtitleStyle,
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
+        modifier = Modifier.padding(top = 2.dp),
+    )
+}
+
+@Composable
+private fun ProgressRail(progress: Float, modifier: Modifier = Modifier) {
+    Canvas(modifier.fillMaxWidth().height(4.dp)) {
+        val radius = CornerRadius(size.height / 2)
+        drawRoundRect(IslandColors.ButtonPressed, cornerRadius = radius)
+        val width = size.width * progress.coerceIn(0f, 1f)
+        if (width > 0f) {
+            drawRoundRect(
+                IslandColors.Blue,
+                size = Size(width.coerceAtLeast(size.height), size.height),
+                cornerRadius = radius,
+            )
+        }
+    }
+}
+
+@Composable
+private fun ActionButton(action: IslandAction, modifier: Modifier = Modifier) {
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    val color =
+        when (action.style) {
+            IslandAction.Style.Accept -> IslandColors.Accept
+            IslandAction.Style.Reject -> IslandColors.Reject
+            IslandAction.Style.Normal ->
+                if (pressed) IslandColors.ButtonPressed else IslandColors.Button
+        }
+    Box(
+        modifier
+            .height(44.dp)
+            .clip(CircleShape)
+            .background(color)
+            .clickable(interaction, indication = null, role = Role.Button, onClick = action.onClick)
+            .padding(horizontal = 12.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            action.label,
+            style =
+                TextStyle(
+                    color =
+                        if (action.style == IslandAction.Style.Normal) IslandColors.Text
+                        else Color.White,
+                    fontSize = 15.sp,
+                    fontWeight = FontWeight.Medium,
+                    textAlign = TextAlign.Center,
+                ),
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
+}
+
+@Composable
+private fun MediaCard(item: IslandItem, media: IslandMedia, running: Boolean) {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(14.dp),
+    ) {
+        val art = media.artwork
+        if (art != null) {
+            Image(
+                bitmap = art,
+                contentDescription = null,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.size(60.dp).clip(RoundedCornerShape(14.dp)),
+            )
+        } else {
+            Box(
+                Modifier.size(60.dp).background(item.kind.badge, RoundedCornerShape(14.dp)),
+                contentAlignment = Alignment.Center,
+            ) {
+                IslandIconImage(IslandIcon.Symbol(R.drawable.ic_ext_note), Color.White, 32.dp)
+            }
+        }
+        TitleBlock(item.title, item.subtitle, Modifier.weight(1f))
+        if (media.onExternalDevice) {
+            IslandIconImage(
+                IslandIcon.Symbol(R.drawable.ic_ext_headset),
+                IslandColors.Blue,
+                IslandDimens.PillIcon,
+            )
+        }
+    }
+
+    var playback by remember(item.key) { mutableStateOf<ExtPlayback?>(null) }
+    LaunchedEffect(media, running) {
+        while (running) {
+            playback = media.playback()
+            if (!media.isPlaying) break
+            delay(1000L)
+        }
+    }
+    // 没有时长的内容，例如直播，不显示进度
+    playback
+        ?.takeIf { it.durationMs > 0 }
+        ?.let {
+            Row(
+                Modifier.padding(top = 16.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Text(formatTime(it.positionMs), style = TimeStyle)
+                ProgressRail(it.positionMs.toFloat() / it.durationMs, Modifier.weight(1f))
+                Text(formatTime(it.durationMs), style = TimeStyle)
+            }
+        } ?: Spacer(Modifier.height(6.dp))
+
+    Row(
+        Modifier.fillMaxWidth().padding(top = 10.dp),
+        horizontalArrangement = Arrangement.spacedBy(28.dp, Alignment.CenterHorizontally),
+    ) {
+        MediaButton(R.drawable.ic_ext_prev, R.string.controls_media_button_prev, media.onPrevious)
+        MediaButton(
+            if (media.isPlaying) R.drawable.ic_ext_pause else R.drawable.ic_ext_play,
+            if (media.isPlaying) R.string.controls_media_button_pause
+            else R.string.controls_media_button_play,
+            media.onPlayPause,
+        )
+        MediaButton(R.drawable.ic_ext_next, R.string.controls_media_button_next, media.onNext)
+    }
+}
+
+@Composable
+private fun MediaButton(@DrawableRes icon: Int, label: Int, onClick: (() -> Unit)?) {
+    // 应用没有提供这个操作时留出空位，播放按钮保持居中
+    if (onClick == null) {
+        Spacer(Modifier.width(48.dp))
+        return
+    }
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    Box(
+        Modifier.size(48.dp)
+            .clip(CircleShape)
+            .background(if (pressed) IslandColors.Button else Color.Transparent)
+            .clickable(interaction, indication = null, role = Role.Button, onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(
+            painterResource(icon),
+            contentDescription = stringResource(label),
+            tint = IslandColors.Text,
+            modifier = Modifier.size(28.dp),
+        )
+    }
+}
+
+private fun formatTime(ms: Long) = DateUtils.formatElapsedTime(ms.coerceAtLeast(0L) / 1000L)
+
+private val TitleStyle =
+    TextStyle(
+        color = IslandColors.Text,
+        fontSize = 16.sp,
+        lineHeight = 22.sp,
+        fontWeight = FontWeight.Medium,
+    )
+private val SubtitleStyle =
+    TextStyle(color = IslandColors.TextSecondary, fontSize = 13.sp, lineHeight = 18.sp)
+private val EmphasisStyle =
+    TextStyle(
+        color = IslandColors.Text,
+        fontSize = 24.sp,
+        lineHeight = 32.sp,
+        fontWeight = FontWeight.SemiBold,
+        fontFeatureSettings = TABULAR,
+    )
+private val TimeStyle =
+    TextStyle(
+        color = IslandColors.TextSecondary,
+        fontSize = 12.sp,
+        lineHeight = 17.sp,
+        fontFeatureSettings = TABULAR,
+    )
+private const val LARGE_TITLE_MAX = 12

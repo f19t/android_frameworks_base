@@ -42,6 +42,7 @@ import androidx.annotation.NonNull;
 
 import com.android.internal.policy.SystemBarUtils;
 import com.android.systemui.Gefingerpoken;
+import com.android.systemui.ext.island.IslandStatusBarSpace;
 import com.android.systemui.res.R;
 import com.android.systemui.statusbar.gesture.StatusBarLongPressGestureDetector;
 import com.android.systemui.statusbar.phone.userswitcher.StatusBarUserSwitcherContainer;
@@ -358,6 +359,7 @@ public class PhoneStatusBarView extends FrameLayout {
 
         if (mDisplayCutout == null || mDisplayCutout.isEmpty() || hasCornerCutout) {
             mCutoutSpace.setVisibility(View.GONE);
+            IslandStatusBarSpace.onCutoutSpaceUpdated(mCutoutSpace);
             return;
         }
 
@@ -370,6 +372,7 @@ public class PhoneStatusBarView extends FrameLayout {
         bounds.right = bounds.right - mCutoutSideNudge;
         lp.width = bounds.width();
         lp.height = bounds.height();
+        IslandStatusBarSpace.onCutoutSpaceUpdated(mCutoutSpace);
     }
 
     private void updateSafeInsets() {

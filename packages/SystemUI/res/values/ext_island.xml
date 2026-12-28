@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 灵动岛的字符串，单独成文件，避免改动上游的 strings.xml -->
+<resources xmlns:xliff="urn:oasis:names:tc:xliff:document:1.2">
+    <!-- 设置 App 据此判断系统是否包含灵动岛 -->
+    <bool name="config_ext_island">true</bool>
+    <string name="ext_island_minutes"><xliff:g id="count" example="3">%1$d</xliff:g> min</string>
+    <string name="ext_island_stop">Stop</string>
+    <string name="ext_island_turn_off">Turn off</string>
+    <string name="ext_island_hang_up">Hang up</string>
+    <string name="ext_island_ongoing_call">Ongoing call</string>
+    <string name="ext_island_recording">Recording screen</string>
+    <string name="ext_island_sharing">Sharing screen</string>
+    <string name="ext_island_sharing_audio">Sharing audio</string>
+    <string name="ext_island_casting">Casting</string>
+    <string name="ext_island_casting_to">Casting to <xliff:g id="device" example="TV">%1$s</xliff:g></string>
+    <string name="ext_island_charging">Charging</string>
+    <string name="ext_island_charging_full_in">Full in about <xliff:g id="time" example="38 min">%1$s</xliff:g></string>
+    <string name="ext_island_charged">Fully charged</string>
+    <string name="ext_island_headset">Headset connected</string>
+    <string name="ext_island_torch">Flashlight is on</string>
+    <string name="ext_island_torch_short">On</string>
+</resources>
