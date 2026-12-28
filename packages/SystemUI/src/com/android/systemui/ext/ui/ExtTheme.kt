@@ -126,7 +126,11 @@ fun Modifier.extPressScale(enabled: Boolean = true): Modifier =
         composed {
             var pressed by remember { mutableStateOf(false) }
             val scale by
-                animateFloatAsState(if (pressed) 0.96f else 1f, ExtMotion.control(), label = "press")
+                animateFloatAsState(
+                    targetValue = if (pressed) 0.96f else 1f,
+                    animationSpec = if (pressed) ExtMotion.fade() else ExtMotion.control(),
+                    label = "press",
+                )
             pointerInput(Unit) {
                     awaitEachGesture {
                         awaitFirstDown(requireUnconsumed = false)
