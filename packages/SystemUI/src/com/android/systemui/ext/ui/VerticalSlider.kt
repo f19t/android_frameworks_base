@@ -16,7 +16,6 @@
 
 package com.android.systemui.ext.ui
 
-import android.view.HapticFeedbackConstants
 import androidx.compose.animation.core.Animatable
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.awaitEachGesture
@@ -42,6 +41,8 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.platform.LocalView
@@ -51,6 +52,8 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.setProgress
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import kotlin.math.abs
+import kotlin.math.roundToInt
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
@@ -81,6 +84,8 @@ fun VerticalSlider(
     val view = LocalView.current
     val scope = rememberCoroutineScope()
     val shown = remember { Animatable(value) }
+    // 过拉弹性形变：正值表示超过 1 向上拉，负值表示低于 0 向下拉
+    val overdrag = remember { Animatable(0f) }
     var dragging by remember { mutableStateOf(false) }
     val currentOnChange by rememberUpdatedState(onChange)
     val currentOnFinished by rememberUpdatedState(onFinished)
@@ -103,6 +108,15 @@ fun VerticalSlider(
     Box(
         modifier
             .extPressScale()
+            .graphicsLayer {
+                val d = overdrag.value
+                if (d != 0f) {
+                    val amount = abs(d)
+                    scaleY = 1f + amount * OVERDRAG_STRETCH_Y
+                    scaleX = 1f - amount * OVERDRAG_SQUASH_X
+                    transformOrigin = TransformOrigin(0.5f, if (d >= 0f) 1f else 0f)
+                }
+            }
             .progressSemantics(value, 0f..1f, steps)
             .semantics {
                 contentDescription = label
@@ -129,23 +143,51 @@ fun VerticalSlider(
                     }
                     if (start == null) return@awaitEachGesture
                     var position = shown.value
+                    var rawOverdrag = 0f
+                    var hitEdge = position == 0f || position == 1f
+                    var lastStep = if (steps > 0) (position * (steps + 1)).roundToInt() else -1
                     dragging = true
                     try {
                         verticalDrag(start.id) { change ->
-                            val old = position
-                            position =
-                                (old - change.positionChange().y / size.height).coerceIn(0f, 1f)
+                            val delta = -change.positionChange().y / size.height
                             change.consume()
-                            if (position == old) return@verticalDrag
-                            if (position == 0f || position == 1f) {
-                                view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                            val old = position
+                            val unclamped = old + delta
+                            if (unclamped > 1f || unclamped < 0f) {
+                                val overflow =
+                                    if (unclamped > 1f) unclamped - 1f else unclamped
+                                rawOverdrag =
+                                    (rawOverdrag + overflow * OVERDRAG_FACTOR).coerceIn(-1f, 1f)
+                                scope.launch { overdrag.snapTo(rawOverdrag) }
+                            } else if (rawOverdrag != 0f) {
+                                rawOverdrag = 0f
+                                scope.launch { overdrag.snapTo(0f) }
                             }
+                            position = unclamped.coerceIn(0f, 1f)
+                            if (position == old) return@verticalDrag
+                            val atEdge = position == 0f || position == 1f
+                            if (atEdge && !hitEdge) {
+                                ExtHaptics.sliderEdge(view)
+                            } else if (!atEdge && steps > 0) {
+                                val stepIndex = (position * (steps + 1)).roundToInt()
+                                if (stepIndex != lastStep) {
+                                    ExtHaptics.sliderStep(view)
+                                    lastStep = stepIndex
+                                }
+                            }
+                            if (atEdge && steps > 0) {
+                                lastStep = (position * (steps + 1)).roundToInt()
+                            }
+                            hitEdge = atEdge
                             scope.launch { shown.snapTo(position) }
                             currentOnChange(position)
                         }
                         currentOnFinished(position)
                     } finally {
                         dragging = false
+                        if (rawOverdrag != 0f || overdrag.value != 0f) {
+                            scope.launch { overdrag.animateTo(0f, ExtMotion.control()) }
+                        }
                     }
                 }
             }
@@ -167,3 +209,6 @@ fun VerticalSlider(
 private val ICON_BOTTOM = 18.dp
 private const val COVERED = 0.18f
 private const val SETTLE_MS = 100L
+private const val OVERDRAG_FACTOR = 0.15f
+private const val OVERDRAG_STRETCH_Y = 0.045f
+private const val OVERDRAG_SQUASH_X = 0.02f
