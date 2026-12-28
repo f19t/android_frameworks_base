@@ -70,6 +70,7 @@ import com.android.systemui.display.DisplayModule;
 import com.android.systemui.doze.dagger.DozeComponent;
 import com.android.systemui.doze.dagger.RootDozeModule;
 import com.android.systemui.dreams.dagger.DreamModule;
+import com.android.systemui.ext.ui.ExtUnlockAnimationModule;
 import com.android.systemui.flags.FeatureFlags;
 import com.android.systemui.flags.FlagDependenciesModule;
 import com.android.systemui.flags.FlagsModule;
@@ -242,6 +243,7 @@ import javax.inject.Named;
         DisplayModule.class,
         RootDozeModule.class,
         DreamModule.class,
+        ExtUnlockAnimationModule.class,
         EventLogModule.class,
         FalsingModule.class,
         FlagsModule.class,
