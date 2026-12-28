@@ -65,6 +65,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -83,6 +84,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.android.systemui.ext.media.ExtMedia
 import com.android.systemui.ext.ui.ExtColors
+import com.android.systemui.ext.ui.ExtHaptics
 import com.android.systemui.ext.ui.ExtMotion
 import com.android.systemui.ext.ui.VerticalSlider
 import com.android.systemui.ext.ui.extPressScale
@@ -242,15 +244,16 @@ fun ControlCenterLayout(
     }
 }
 
-/** 从上到下依次出现：每行晚 6%，从上方落下并放大，全部跟着 [progress]。 */
+/** 从上到下依次出现：每行晚 6%，缓出落下并快速淡入，全部跟着 [progress]。 */
 private fun Modifier.appear(index: Int, count: Int, progress: () -> Float) = graphicsLayer {
     // 行数很多时缩短间隔，保证最后一行也有足够的时间出现
     val delay = minOf(ROW_DELAY, MAX_TOTAL_DELAY / count) * index
     val total = minOf(ROW_DELAY, MAX_TOTAL_DELAY / count) * (count - 1)
-    val p = ((progress() - delay) / (1f - total)).coerceIn(0f, 1f)
-    alpha = p
-    translationY = -(24.dp + 8.dp * index).toPx() * (1f - p)
-    scaleX = 0.9f + 0.1f * p
+    val q = ((progress() - delay) / (1f - total)).coerceIn(0f, 1f)
+    val e = 1f - (1f - q) * (1f - q)
+    alpha = (q * 1.5f).coerceIn(0f, 1f)
+    translationY = -(24.dp + 8.dp * index).toPx() * (1f - e)
+    scaleX = 0.9f + 0.1f * e
     scaleY = scaleX
 }
 
@@ -273,6 +276,7 @@ private fun Header(
     modifier: Modifier,
 ) {
     val colors = ExtColors.current
+    val view = LocalView.current
     Row(
         modifier.padding(start = 6.dp, end = 6.dp, bottom = 4.dp),
         horizontalArrangement = spacedBy(ControlCenterDimens.Gap),
@@ -300,7 +304,10 @@ private fun Header(
                 .size(HEADER_BUTTON)
                 .clip(CircleShape)
                 .background(colors.glass)
-                .clickable(role = Role.Button, onClick = onEdit),
+                .clickable(role = Role.Button) {
+                    ExtHaptics.click(view)
+                    onEdit()
+                },
             contentAlignment = Alignment.Center,
         ) {
             Icon(
@@ -330,6 +337,7 @@ fun SettingsIcon() {
 @Composable
 private fun WideTile(slot: TileSlot, modifier: Modifier) {
     val colors = ExtColors.current
+    val view = LocalView.current
     val tile = slot.state()
     slot.Container({ colors.glass }, CARD_SHAPE, modifier.extPressScale(tile.available)) { actions ->
         Row(
@@ -337,8 +345,19 @@ private fun WideTile(slot: TileSlot, modifier: Modifier) {
                 .combinedClickable(
                     enabled = tile.available,
                     role = Role.Button,
-                    onLongClick = actions.onLongClick.takeIf { tile.hasSettings },
-                    onClick = actions.onClick,
+                    onLongClick =
+                        if (tile.hasSettings) {
+                            {
+                                ExtHaptics.longPress(view)
+                                actions.onLongClick()
+                            }
+                        } else {
+                            null
+                        },
+                    onClick = {
+                        ExtHaptics.click(view)
+                        actions.onClick()
+                    },
                 )
                 .tileSemantics(tile, toggleable = tile.toggleable && !tile.dualTarget)
                 .alpha(if (tile.available) 1f else DISABLED_ALPHA)
@@ -358,7 +377,10 @@ private fun WideTile(slot: TileSlot, modifier: Modifier) {
                     .background(color)
                     .then(
                         if (tile.dualTarget && tile.available) {
-                            Modifier.clickable(onClick = actions.onToggle)
+                            Modifier.clickable {
+                                    ExtHaptics.toggle(view, !tile.active)
+                                    actions.onToggle()
+                                }
                                 .tileSemantics(tile, toggleable = true)
                         } else {
                             Modifier
@@ -376,6 +398,7 @@ private fun WideTile(slot: TileSlot, modifier: Modifier) {
 @Composable
 private fun RoundTile(slot: TileSlot, modifier: Modifier) {
     val colors = ExtColors.current
+    val view = LocalView.current
     val tile = slot.state()
     val color by
         animateColorAsState(
@@ -400,9 +423,27 @@ private fun RoundTile(slot: TileSlot, modifier: Modifier) {
                         role = Role.Button,
                         // 圆形按钮只有一个点击区域：有列表的磁贴，点一下切换，长按打开列表
                         onLongClick =
-                            if (tile.dualTarget) actions.onClick
-                            else actions.onLongClick.takeIf { tile.hasSettings },
-                        onClick = if (tile.dualTarget) actions.onToggle else actions.onClick,
+                            if (tile.dualTarget) {
+                                {
+                                    ExtHaptics.longPress(view)
+                                    actions.onClick()
+                                }
+                            } else if (tile.hasSettings) {
+                                {
+                                    ExtHaptics.longPress(view)
+                                    actions.onLongClick()
+                                }
+                            } else {
+                                null
+                            },
+                        onClick = {
+                            if (tile.toggleable || tile.dualTarget) {
+                                ExtHaptics.toggle(view, !tile.active)
+                            } else {
+                                ExtHaptics.click(view)
+                            }
+                            if (tile.dualTarget) actions.onToggle() else actions.onClick()
+                        },
                     )
                     .tileSemantics(tile, tile.toggleable),
                 contentAlignment = Alignment.Center,
@@ -476,12 +517,16 @@ private fun RowScope.Slider(slider: SliderUi, icon: Int, label: Int) {
 @Composable
 private fun DevicesCard(connected: Int, onClick: () -> Unit, modifier: Modifier) {
     val colors = ExtColors.current
+    val view = LocalView.current
     Row(
         modifier
             .extPressScale()
             .clip(CARD_SHAPE)
             .background(colors.glass)
-            .clickable(role = Role.Button, onClick = onClick)
+            .clickable(role = Role.Button) {
+                ExtHaptics.click(view)
+                onClick()
+            }
             .padding(start = 10.dp, end = 12.dp),
         horizontalArrangement = spacedBy(10.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -508,6 +553,7 @@ private fun DevicesCard(connected: Int, onClick: () -> Unit, modifier: Modifier)
 @Composable
 private fun RingerCard(current: Ringer, onSelect: (Ringer) -> Unit, modifier: Modifier) {
     val colors = ExtColors.current
+    val view = LocalView.current
     Row(
         modifier
             .clip(CARD_SHAPE)
@@ -530,7 +576,10 @@ private fun RingerCard(current: Ringer, onSelect: (Ringer) -> Unit, modifier: Mo
                     .size(48.dp)
                     .clip(CircleShape)
                     .background(background)
-                    .selectable(selected, role = Role.RadioButton) { onSelect(mode) },
+                    .selectable(selected, role = Role.RadioButton) {
+                        if (!selected) ExtHaptics.segment(view)
+                        onSelect(mode)
+                    },
                 contentAlignment = Alignment.Center,
             ) {
                 Icon(
@@ -547,11 +596,19 @@ private fun RingerCard(current: Ringer, onSelect: (Ringer) -> Unit, modifier: Mo
 @Composable
 private fun MediaCard(media: ExtMedia?, listening: () -> Boolean, modifier: Modifier) {
     val colors = ExtColors.current
+    val view = LocalView.current
     Column(
         modifier
             .clip(RoundedCornerShape(32.dp))
             .background(colors.glass)
-            .then(media?.onOpen?.let { Modifier.clickable(onClick = it) } ?: Modifier)
+            .then(
+                media?.onOpen?.let { open ->
+                    Modifier.clickable {
+                        ExtHaptics.click(view)
+                        open()
+                    }
+                } ?: Modifier
+            )
             .padding(14.dp)
     ) {
         Row(
@@ -633,11 +690,15 @@ private fun Progress(media: ExtMedia?, listening: () -> Boolean) {
 
 @Composable
 private fun MediaButton(icon: Int, label: Int, onClick: (() -> Unit)?) {
+    val view = LocalView.current
     Box(
         Modifier.extPressScale(onClick != null)
             .size(44.dp)
             .clip(CircleShape)
-            .clickable(enabled = onClick != null, role = Role.Button) { onClick?.invoke() }
+            .clickable(enabled = onClick != null, role = Role.Button) {
+                ExtHaptics.click(view)
+                onClick?.invoke()
+            }
             .alpha(if (onClick != null) 1f else DISABLED_ALPHA),
         contentAlignment = Alignment.Center,
     ) {
