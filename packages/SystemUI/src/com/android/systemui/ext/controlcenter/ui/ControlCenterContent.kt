@@ -32,6 +32,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalResources
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.Dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -43,6 +44,7 @@ import com.android.systemui.brightness.ui.viewmodel.Drag
 import com.android.systemui.common.shared.model.Icon
 import com.android.systemui.ext.controlcenter.ControlCenterViewModel
 import com.android.systemui.ext.ui.ExtColors
+import com.android.systemui.ext.ui.ExtHaptics
 import com.android.systemui.qs.footer.ui.viewmodel.FooterActionsViewModel
 import com.android.systemui.qs.panels.ui.compose.TileListener
 import com.android.systemui.qs.panels.ui.compose.infinitegrid.SmallTileContent
@@ -89,6 +91,7 @@ fun ControlCenterContent(
             onEdit = { containerViewModel.editModeViewModel.startEditing() },
             settingsButton = { modifier ->
                 val glass = ExtColors.current.glass
+                val view = LocalView.current
                 Expandable(
                     controller = rememberExpandableController(color = { glass }, CircleShape),
                     modifier = modifier,
@@ -97,6 +100,7 @@ fun ControlCenterContent(
                 ) { expandable ->
                     Box(
                         Modifier.fillMaxSize().clickable(role = Role.Button) {
+                            ExtHaptics.click(view)
                             settings?.onClick?.invoke(expandable)
                         }
                     ) {
