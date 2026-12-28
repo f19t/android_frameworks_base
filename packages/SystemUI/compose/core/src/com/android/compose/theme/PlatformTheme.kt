@@ -50,8 +50,9 @@ fun PlatformTheme(isDarkTheme: Boolean = isSystemInDarkTheme(), content: @Compos
 
     // Force recreate the color schemes if the theme might have changed.
     val currentAssetsSeq = LocalConfiguration.current.assetsSeq
+    val extThemeEnabled = ExtPlatformColors.enabled
     val colorScheme =
-        remember(context, isDarkTheme, currentAssetsSeq) {
+        remember(context, isDarkTheme, currentAssetsSeq, extThemeEnabled) {
             TraceUtils.trace("PlatformTheme.colorScheme") {
                 platformColorScheme(isDarkTheme, context)
             }
@@ -88,29 +89,31 @@ fun PlatformTheme(isDarkTheme: Boolean = isSystemInDarkTheme(), content: @Compos
 }
 
 private fun platformColorScheme(isDarkTheme: Boolean, context: Context): ColorScheme {
-    return if (isDarkTheme) {
-        dynamicDarkColorScheme(context)
-            .copy(
-                inverseSurface = color(context, R.color.system_inverse_surface_dark),
-                inverseOnSurface = color(context, R.color.system_inverse_on_surface_dark),
-                inversePrimary = color(context, R.color.system_inverse_primary_dark),
-                error = color(context, R.color.system_error_dark),
-                onError = color(context, R.color.system_on_error_dark),
-                errorContainer = color(context, R.color.system_error_container_dark),
-                onErrorContainer = color(context, R.color.system_on_error_container_dark),
-            )
-    } else {
-        dynamicLightColorScheme(context)
-            .copy(
-                inverseSurface = color(context, R.color.system_inverse_surface_light),
-                inverseOnSurface = color(context, R.color.system_inverse_on_surface_light),
-                inversePrimary = color(context, R.color.system_inverse_primary_light),
-                error = color(context, R.color.system_error_light),
-                onError = color(context, R.color.system_on_error_light),
-                errorContainer = color(context, R.color.system_error_container_light),
-                onErrorContainer = color(context, R.color.system_on_error_container_light),
-            )
-    }
+    val base =
+        if (isDarkTheme) {
+            dynamicDarkColorScheme(context)
+                .copy(
+                    inverseSurface = color(context, R.color.system_inverse_surface_dark),
+                    inverseOnSurface = color(context, R.color.system_inverse_on_surface_dark),
+                    inversePrimary = color(context, R.color.system_inverse_primary_dark),
+                    error = color(context, R.color.system_error_dark),
+                    onError = color(context, R.color.system_on_error_dark),
+                    errorContainer = color(context, R.color.system_error_container_dark),
+                    onErrorContainer = color(context, R.color.system_on_error_container_dark),
+                )
+        } else {
+            dynamicLightColorScheme(context)
+                .copy(
+                    inverseSurface = color(context, R.color.system_inverse_surface_light),
+                    inverseOnSurface = color(context, R.color.system_inverse_on_surface_light),
+                    inversePrimary = color(context, R.color.system_inverse_primary_light),
+                    error = color(context, R.color.system_error_light),
+                    onError = color(context, R.color.system_on_error_light),
+                    errorContainer = color(context, R.color.system_error_container_light),
+                    onErrorContainer = color(context, R.color.system_on_error_container_light),
+                )
+        }
+    return ExtPlatformColors.apply(base, isDarkTheme)
 }
 
 private val ExpressiveMotionScheme = MotionScheme.expressive()
