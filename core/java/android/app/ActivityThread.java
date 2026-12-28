@@ -232,6 +232,7 @@ import android.view.contentcapture.IContentCaptureOptionsCallback;
 import android.view.translation.TranslationSpec;
 import android.view.translation.UiTranslationSpec;
 import android.webkit.WebView;
+import android.widget.ExtOverscroll;
 import android.window.ActivityWindowInfo;
 import android.window.ITaskFragmentOrganizer;
 import android.window.SizeConfigurationBuckets;
@@ -9379,6 +9380,7 @@ public final class ActivityThread extends ClientTransactionHandler
         ActivityThread thread = new ActivityThread();
         thread.attach(true, 0);
         ExtBottomDialogHelper.registerSystemProperty();
+        ExtOverscroll.registerSystemProperty();
         return thread;
     }
 

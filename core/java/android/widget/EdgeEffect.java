@@ -253,6 +253,7 @@ public class EdgeEffect {
         mPaint.setColor((themeColor & 0xffffff) | 0x33000000);
         mPaint.setStyle(Paint.Style.FILL);
         mPaint.setBlendMode(DEFAULT_BLEND_MODE);
+        ExtOverscroll.initIfNeeded(context);
     }
 
     @EdgeEffectType
@@ -495,7 +496,10 @@ public class EdgeEffect {
         int edgeEffectBehavior = getCurrentEdgeEffectBehavior();
         if (edgeEffectBehavior == TYPE_STRETCH) {
             mState = STATE_RECEDE;
-            mVelocity = velocity * ON_ABSORB_VELOCITY_ADJUSTMENT;
+            final float velocityAdj = ExtOverscroll.isEnabled()
+                    ? ExtOverscroll.ON_ABSORB_VELOCITY_ADJUSTMENT
+                    : ON_ABSORB_VELOCITY_ADJUSTMENT;
+            mVelocity = velocity * velocityAdj;
             mStartTime = AnimationUtils.currentAnimationTimeMillis();
         } else if (edgeEffectBehavior == TYPE_GLOW) {
             mState = STATE_ABSORB;
@@ -754,8 +758,16 @@ public class EdgeEffect {
         }
         mStartTime = time;
 
+        final boolean ext = ExtOverscroll.isEnabled();
+        final double linearDistTakeOver = ext
+                ? ExtOverscroll.LINEAR_DISTANCE_TAKE_OVER : LINEAR_DISTANCE_TAKE_OVER;
+        final double naturalFreq = ext
+                ? ExtOverscroll.NATURAL_FREQUENCY : NATURAL_FREQUENCY;
+        final double dampingRatio = ext
+                ? ExtOverscroll.DAMPING_RATIO : DAMPING_RATIO;
+
         if (Math.abs(mVelocity) <= LINEAR_VELOCITY_TAKE_OVER
-                && Math.abs(mDistance * mHeight) < LINEAR_DISTANCE_TAKE_OVER
+                && Math.abs(mDistance * mHeight) < linearDistTakeOver
                 && Math.signum(mVelocity) == -Math.signum(mDistance)
         ) {
             // This is close. The spring will slowly reach the destination. Instead, we
@@ -772,17 +784,17 @@ public class EdgeEffect {
             }
             return;
         }
-        final double mDampedFreq = NATURAL_FREQUENCY * Math.sqrt(1 - DAMPING_RATIO * DAMPING_RATIO);
+        final double mDampedFreq = naturalFreq * Math.sqrt(1 - dampingRatio * dampingRatio);
 
         // We're always underdamped, so we can use only those equations:
         double cosCoeff = mDistance * mHeight;
-        double sinCoeff = (1 / mDampedFreq) * (DAMPING_RATIO * NATURAL_FREQUENCY
+        double sinCoeff = (1 / mDampedFreq) * (dampingRatio * naturalFreq
                 * mDistance * mHeight + mVelocity);
-        double distance = Math.pow(Math.E, -DAMPING_RATIO * NATURAL_FREQUENCY * deltaT)
+        double distance = Math.pow(Math.E, -dampingRatio * naturalFreq * deltaT)
                 * (cosCoeff * Math.cos(mDampedFreq * deltaT)
                 + sinCoeff * Math.sin(mDampedFreq * deltaT));
-        double velocity = distance * (-NATURAL_FREQUENCY) * DAMPING_RATIO
-                + Math.pow(Math.E, -DAMPING_RATIO * NATURAL_FREQUENCY * deltaT)
+        double velocity = distance * (-naturalFreq) * dampingRatio
+                + Math.pow(Math.E, -dampingRatio * naturalFreq * deltaT)
                 * (-mDampedFreq * cosCoeff * Math.sin(mDampedFreq * deltaT)
                 + mDampedFreq * sinCoeff * Math.cos(mDampedFreq * deltaT));
         mDistance = (float) distance / mHeight;
@@ -829,11 +841,19 @@ public class EdgeEffect {
     }
 
     private float dampStretchVector(float normalizedVec) {
+        final boolean ext = ExtOverscroll.isEnabled();
+        final float linearIntensityFactor = ext
+                ? ExtOverscroll.LINEAR_STRETCH_INTENSITY : LINEAR_STRETCH_INTENSITY;
+        final float expIntensityFactor = ext
+                ? ExtOverscroll.EXP_STRETCH_INTENSITY : EXP_STRETCH_INTENSITY;
+        final float expScrollDist = ext
+                ? ExtOverscroll.SCROLL_DIST_AFFECTED_BY_EXP_STRETCH
+                : SCROLL_DIST_AFFECTED_BY_EXP_STRETCH;
         float sign = normalizedVec > 0 ? 1f : -1f;
         float overscroll = Math.abs(normalizedVec);
-        float linearIntensity = LINEAR_STRETCH_INTENSITY * overscroll;
-        double scalar = Math.E / SCROLL_DIST_AFFECTED_BY_EXP_STRETCH;
-        double expIntensity = EXP_STRETCH_INTENSITY * (1 - Math.exp(-overscroll * scalar));
+        float linearIntensity = linearIntensityFactor * overscroll;
+        double scalar = Math.E / expScrollDist;
+        double expIntensity = expIntensityFactor * (1 - Math.exp(-overscroll * scalar));
         return sign * (float) (linearIntensity + expIntensity);
     }
 }
