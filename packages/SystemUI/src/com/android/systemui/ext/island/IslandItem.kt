@@ -42,7 +42,17 @@ data class IslandItem(
     val media: IslandMedia? = null,
     /** 点击卡片时打开对应的应用。 */
     val onOpen: (() -> Unit)? = null,
-)
+    /** 可选覆盖收起态和重点数字配色（用于万能上岛分类区分）。 */
+    val tintOverride: Color? = null,
+    /** 可选覆盖展开态图标徽章底色。 */
+    val badgeOverride: Color? = null,
+) {
+    val accentTint: Color
+        get() = tintOverride ?: kind.tint
+
+    val badgeColor: Color
+        get() = badgeOverride ?: kind.badge
+}
 
 /** 顺序就是显示的先后，靠前的占据主要位置。 */
 enum class IslandKind(
@@ -119,6 +129,8 @@ object IslandColors {
     val BadgeGreen = Color(0xFF1C7D46)
     val BadgeOrange = Color(0xFFB4540A)
     val BadgeRed = Color(0xFFD23A31)
+    val BadgeTeal = Color(0xFF0F7F8C)
+    val BadgeBlue = Color(0xFF1761E0)
     val BadgeSlate = Color(0xFF2C6FA8)
     val BadgeGray = Color(0xFF5B626E)
 }

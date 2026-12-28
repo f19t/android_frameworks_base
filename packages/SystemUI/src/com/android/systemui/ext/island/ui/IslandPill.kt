@@ -125,7 +125,7 @@ private fun PillLeading(item: IslandItem) {
             modifier = Modifier.size(IslandDimens.PillArt).clip(RoundedCornerShape(7.dp)),
         )
     } else {
-        IslandIconImage(item.icon, item.kind.tint, IslandDimens.PillIcon)
+        IslandIconImage(item.icon, item.accentTint, IslandDimens.PillIcon)
     }
 }
 
@@ -134,12 +134,12 @@ private fun PillTrailing(item: IslandItem) {
     val media = item.media
     val trailing = item.trailing
     when {
-        media != null -> PlayingBars(media.isPlaying, item.kind.tint)
+        media != null -> PlayingBars(media.isPlaying, item.accentTint)
         trailing != null ->
             IslandTextView(
                 trailing,
                 TextStyle(
-                    color = item.kind.tint,
+                    color = item.accentTint,
                     fontSize = 14.sp,
                     lineHeight = 20.sp,
                     fontWeight = FontWeight.Medium,
@@ -262,7 +262,7 @@ internal fun IconBadge(item: IslandItem, modifier: Modifier = Modifier) {
         IslandIconImage(icon, Color.Unspecified, 48.dp, modifier.clip(RoundedCornerShape(14.dp)))
     } else {
         Box(
-            modifier.size(48.dp).background(item.kind.badge, RoundedCornerShape(14.dp)),
+            modifier.size(48.dp).background(item.badgeColor, RoundedCornerShape(14.dp)),
             contentAlignment = Alignment.Center,
         ) {
             IslandIconImage(icon, Color.White, 28.dp)

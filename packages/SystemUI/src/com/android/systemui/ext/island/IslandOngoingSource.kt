@@ -108,17 +108,38 @@ constructor(
             }
         }
 
-    /** 应用发布的实时活动，例如导航、打车、计时。每个应用只取最重要的一个。 */
+    /** 应用发布的实时活动，例如导航、打车、计时。万能上岛最多同时显示 3 张，其他应用每包名 1 张。 */
     val liveUpdates: Flow<List<IslandItem>> =
         combine(
                 notificationChipsInteractor.allNotificationChips,
                 notificationChipsViewModel.chips,
             ) { models, chips ->
                 val contents = chips.associate { it.notificationKey to it.content }
-                models
-                    .filter { !it.isAppVisible && !it.isScreenShareNotification }
-                    .distinctBy { it.packageName }
-                    .map { liveItem(it, contents[it.key]) }
+                val eligible = models.filter { !it.isAppVisible && !it.isScreenShareNotification }
+                val (extModels, otherModels) =
+                    eligible.partition { it.packageName == EXT_ISLAND_PKG }
+                val extEntries =
+                    extModels
+                        .map { model ->
+                            val sbn = entrySbn(model.key)
+                            val priority =
+                                sbn?.notification?.extras?.getInt(EXTRA_EXT_PRIORITY, 0) ?: 0
+                            Triple(model, sbn, priority)
+                        }
+                        .sortedWith(
+                            compareByDescending<Triple<NotificationChipModel, android.service.notification.StatusBarNotification?, Int>> {
+                                    it.third
+                                }
+                                .thenByDescending { it.second?.postTime ?: 0L }
+                        )
+                        .take(MAX_EXT_ISLAND_CARDS)
+                val otherEntries =
+                    otherModels
+                        .distinctBy { it.packageName }
+                        .map { model -> Triple(model, entrySbn(model.key), 0) }
+                (extEntries + otherEntries).map { (model, sbn, _) ->
+                    liveItem(model, sbn, contents[model.key])
+                }
             }
             .flowOn(backgroundDispatcher)
 
@@ -206,30 +227,55 @@ constructor(
             actions = listOf(stopAction(stop)),
         )
 
-    private suspend fun liveItem(
+    private fun liveItem(
         model: NotificationChipModel,
+        sbn: android.service.notification.StatusBarNotification?,
         chipContent: OngoingActivityChipModel.Content?,
     ): IslandItem {
         // 只在解锁后显示，可以用完整内容
         val content = model.promotedContent.privateVersion
-        val sbn = entrySbn(model.key)
         val notification = sbn?.notification
         val trailing = chipContent?.toIslandText()
+        val extCategory =
+            if (model.packageName == EXT_ISLAND_PKG) {
+                notification?.extras?.getString(EXTRA_EXT_CATEGORY)
+            } else {
+                null
+            }
+        val extStyle = extCategory?.let(::extStyleOf)
         return IslandItem(
             key = "live:${model.key}",
             kind = IslandKind.Live,
             icon =
-                appIcon(model.packageName, sbn?.userId ?: UserHandle.USER_CURRENT)?.let {
-                    IslandIcon.App(it)
-                } ?: IslandIcon.Symbol(R.drawable.ic_ext_message),
+                extStyle?.first?.let { IslandIcon.Symbol(it) }
+                    ?: appIcon(model.packageName, sbn?.userId ?: UserHandle.USER_CURRENT)?.let {
+                        IslandIcon.App(it)
+                    }
+                    ?: IslandIcon.Symbol(R.drawable.ic_ext_message),
             trailing = trailing,
             title = content.title?.toString()?.ifBlank { null } ?: model.appName,
             subtitle = content.text?.toString(),
             progress = progressOf(content),
             actions = notification?.let { actionsOf(it) } ?: emptyList(),
             onOpen = notification?.contentIntent?.let { intent -> { open(intent) } },
+            tintOverride = extStyle?.second,
+            badgeOverride = extStyle?.third,
         )
     }
+
+    private fun extStyleOf(category: String) =
+        when (category) {
+            "pickup_food" ->
+                Triple(R.drawable.ic_ext_bag, IslandColors.Orange, IslandColors.BadgeOrange)
+            "pickup_parcel" ->
+                Triple(R.drawable.ic_ext_box, IslandColors.Green, IslandColors.BadgeTeal)
+            "delivery", "ride", "transit" ->
+                Triple(R.drawable.ic_ext_car, IslandColors.Blue, IslandColors.BadgeBlue)
+            "loading" ->
+                Triple(R.drawable.ic_ext_timer, IslandColors.Blue, IslandColors.BadgeGray)
+            else ->
+                Triple(R.drawable.ic_ext_timer, IslandColors.Text, IslandColors.BadgeGray)
+        }
 
     private fun progressOf(content: PromotedNotificationContentModel): Float? {
         content.newProgress?.let {
@@ -313,6 +359,10 @@ constructor(
         const val TAG = "ExtIsland"
         const val MAX_ACTIONS = 3
         const val APP_ICON_CACHE = 8
+        const val EXT_ISLAND_PKG = "org.f19t.island"
+        const val EXTRA_EXT_CATEGORY = "org.f19t.island.CATEGORY"
+        const val EXTRA_EXT_PRIORITY = "org.f19t.island.PRIORITY"
+        const val MAX_EXT_ISLAND_CARDS = 3
     }
 }
 
