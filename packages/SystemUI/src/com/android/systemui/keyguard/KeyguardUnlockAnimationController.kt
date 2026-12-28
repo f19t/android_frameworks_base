@@ -40,6 +40,7 @@ import com.android.internal.R
 import com.android.keyguard.KeyguardViewController
 import com.android.systemui.dagger.SysUISingleton
 import com.android.systemui.dagger.qualifiers.Main
+import com.android.systemui.ext.ui.ExtUnlockAnimation
 import com.android.systemui.flags.FeatureFlags
 import com.android.systemui.flags.Flags
 import com.android.systemui.plugins.BcSmartspaceDataPlugin
@@ -630,7 +631,9 @@ constructor(
                 try {
                     launcherUnlockController?.playUnlockAnimation(
                         true,
-                        UNLOCK_ANIMATION_DURATION_MS + CANNED_UNLOCK_START_DELAY_MS,
+                        ExtUnlockAnimation.swipeLauncherIconsDurationMs(
+                            UNLOCK_ANIMATION_DURATION_MS + CANNED_UNLOCK_START_DELAY_MS
+                        ),
                         0, /* startDelay */
                     )
                 } catch (e: DeadObjectException) {
@@ -715,6 +718,7 @@ constructor(
             // scale/translate the window underneath the lockscreen.
             else -> {
                 Log.d(TAG, "playCannedUnlockAnimation, surfaceBehindEntryAnimator#start")
+                ExtUnlockAnimation.applySurfaceBehindAnimatorParams(surfaceBehindEntryAnimator)
                 surfaceBehindEntryAnimator.start()
             }
         }
@@ -738,12 +742,16 @@ constructor(
         surfaceBehindAlpha = 1f
         setSurfaceBehindAppearAmount(1f, wallpapers = false)
 
+        val unlockStartDelayMs =
+            ExtUnlockAnimation.launcherStartDelayMs(CANNED_UNLOCK_START_DELAY_MS)
         try {
             // Begin the animation, waiting for the shade to animate out.
             launcherUnlockController?.playUnlockAnimation(
                 true, /* unlocked */
-                LAUNCHER_ICONS_ANIMATION_DURATION_MS, /* duration */
-                CANNED_UNLOCK_START_DELAY_MS, /* startDelay */
+                ExtUnlockAnimation.launcherIconsDurationMs(
+                    LAUNCHER_ICONS_ANIMATION_DURATION_MS
+                ), /* duration */
+                unlockStartDelayMs, /* startDelay */
             )
         } catch (e: DeadObjectException) {
             // Hello! If you are here investigating a bug where Launcher is blank (no icons)
@@ -777,31 +785,33 @@ constructor(
             fadeOutWallpaper()
         }
 
-        handler.postDelayed(
-            {
-                if (
-                    keyguardViewMediator.get().isShowingAndNotOccluded &&
-                        !keyguardStateController.isKeyguardGoingAway
-                ) {
-                    Log.e(
-                        TAG,
-                        "Finish keyguard exit animation delayed Runnable ran, but we are " +
-                            "showing and not going away.",
-                    )
-                    return@postDelayed
-                }
+        val finishUnlockRunnable = Runnable {
+            if (
+                keyguardViewMediator.get().isShowingAndNotOccluded &&
+                    !keyguardStateController.isKeyguardGoingAway
+            ) {
+                Log.e(
+                    TAG,
+                    "Finish keyguard exit animation delayed Runnable ran, but we are " +
+                        "showing and not going away.",
+                )
+                return@Runnable
+            }
 
-                if (openingWallpapers?.isNotEmpty() == true) {
-                    fadeInWallpaper()
-                    hideKeyguardViewAfterRemoteAnimation()
-                } else {
-                    keyguardViewMediator
-                        .get()
-                        .exitKeyguardAndFinishSurfaceBehindRemoteAnimation(false /* cancelled */)
-                }
-            },
-            CANNED_UNLOCK_START_DELAY_MS,
-        )
+            if (openingWallpapers?.isNotEmpty() == true) {
+                fadeInWallpaper()
+                hideKeyguardViewAfterRemoteAnimation()
+            } else {
+                keyguardViewMediator
+                    .get()
+                    .exitKeyguardAndFinishSurfaceBehindRemoteAnimation(false /* cancelled */)
+            }
+        }
+        if (unlockStartDelayMs == 0L) {
+            handler.post(finishUnlockRunnable)
+        } else {
+            handler.postDelayed(finishUnlockRunnable, unlockStartDelayMs)
+        }
     }
 
     /**
@@ -947,6 +957,7 @@ constructor(
      * wallpapers, this transitions between the two wallpapers
      */
     fun setSurfaceBehindAppearAmount(amount: Float, wallpapers: Boolean = true) {
+        val extUnlock = ExtUnlockAnimation.isEnabled()
         val animationAlpha =
             when {
                 // If we're snapping the keyguard back, immediately begin fading it out.
@@ -954,16 +965,27 @@ constructor(
                 // If the screen has turned back off, the unlock animation is going to be cancelled,
                 // so set the surface alpha to 0f so it's no longer visible.
                 !powerManager.isInteractive -> 0f
+                extUnlock && playingCannedUnlockAnimation -> minOf(1f, surfaceBehindAlpha * 1.4f)
                 else -> surfaceBehindAlpha
             }
+
+        val startScale =
+            if (extUnlock) ExtUnlockAnimation.START_SCALE else SURFACE_BEHIND_START_SCALE_FACTOR
+        val startTranslationY =
+            if (extUnlock) {
+                ExtUnlockAnimation.START_TRANSLATION_Y
+            } else {
+                SURFACE_BEHIND_START_TRANSLATION_Y
+            }
+        val pivotY =
+            if (extUnlock) ExtUnlockAnimation.SCALE_PIVOT_Y else SURFACE_BEHIND_SCALE_PIVOT_Y
 
         surfacesBehind?.forEach { surface ->
             if (!KeyguardWmStateRefactor.isEnabled) {
                 val surfaceHeight: Int = surface.endState.bounds.height().toInt()
 
                 var scaleFactor =
-                    (SURFACE_BEHIND_START_SCALE_FACTOR +
-                        (1f - SURFACE_BEHIND_START_SCALE_FACTOR) * MathUtils.clamp(amount, 0f, 1f))
+                    (startScale + (1f - startScale) * MathUtils.clamp(amount, 0f, 1f))
 
                 // If we're dismissing via swipe to the Launcher, we'll play in-window scale
                 // animations, so don't also scale the window.
@@ -978,7 +1000,7 @@ constructor(
                 surfaceBehindMatrix.setTranslate(
                     surface.endState.bounds.left,
                     surface.endState.bounds.top +
-                        surfaceHeight * SURFACE_BEHIND_START_TRANSLATION_Y * (1f - amount),
+                        surfaceHeight * startTranslationY * (1f - amount),
                 )
 
                 // Scale up from a point at the center-bottom of the surface.
@@ -986,7 +1008,7 @@ constructor(
                     scaleFactor,
                     scaleFactor,
                     keyguardViewController.viewRootImpl.width / 2f,
-                    surfaceHeight * SURFACE_BEHIND_SCALE_PIVOT_Y,
+                    surfaceHeight * pivotY,
                 )
 
                 // SyncRtSurfaceTransactionApplier cannot apply transaction when the target view is

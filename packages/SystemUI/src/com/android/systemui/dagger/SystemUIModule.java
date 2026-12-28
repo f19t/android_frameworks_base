@@ -73,6 +73,7 @@ import com.android.systemui.dreams.dagger.DreamModule;
 import com.android.systemui.ext.media.ExtMediaModule;
 import com.android.systemui.ext.ui.ExtActivityTransitionModule;
 import com.android.systemui.ext.ui.ExtSystemUiThemeModule;
+import com.android.systemui.ext.ui.ExtUnlockAnimationModule;
 import com.android.systemui.flags.FeatureFlags;
 import com.android.systemui.flags.FlagDependenciesModule;
 import com.android.systemui.flags.FlagsModule;
@@ -247,6 +248,7 @@ import javax.inject.Named;
         DreamModule.class,
         com.android.systemui.ext.controlcenter.ExtControlCenterModule.class,
         com.android.systemui.ext.splitshade.ExtSplitShadeModule.class,
+        ExtUnlockAnimationModule.class,
         EventLogModule.class,
         FalsingModule.class,
         ExtMediaModule.class,
