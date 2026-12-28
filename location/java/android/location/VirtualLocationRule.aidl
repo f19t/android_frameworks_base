@@ -17,7 +17,7 @@ package android.location;
 /**
  * 一个应用正在使用的虚拟地点。
  *
- * {@hide}
+ * @hide
  */
 @JavaDerive(toString=true)
 parcelable VirtualLocationRule {
