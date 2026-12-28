@@ -45,7 +45,7 @@ import com.android.internal.R;
  * WindowManager-Shell 先于 SystemUI 编译，不能反向依赖 com.android.systemui.ext.*，
  * 因此在此类内自包含监听 Settings.Secure 中的总开关与 ext_activity_transition。
  */
-final class ExtActivityTransition {
+public final class ExtActivityTransition {
     private static final String KEY_MASTER = "ext_features_enabled";
     private static final String KEY_ENABLED = "ext_activity_transition";
 
@@ -64,6 +64,26 @@ final class ExtActivityTransition {
     private static volatile boolean sEnabled;
 
     private ExtActivityTransition() {}
+
+    /** 是否启用页面视差转场（同时供预测性侧滑返回对齐使用）。 */
+    public static boolean isEnabled() {
+        return sEnabled;
+    }
+
+    /** 关闭/返回动画时长（毫秒）。 */
+    public static long getCloseDurationMs() {
+        return CLOSE_DURATION_MS;
+    }
+
+    /** 关闭/返回插值曲线。 */
+    public static Interpolator getCloseInterpolator() {
+        return CLOSE_INTERPOLATOR;
+    }
+
+    /** 底层页视差位移比例。 */
+    public static float getParallaxFraction() {
+        return PARALLAX_FRACTION;
+    }
 
     static void init(Context context, Handler mainHandler) {
         if (sInitialized || context == null || mainHandler == null) {
