@@ -863,6 +863,16 @@ public final class NotificationPanelViewController implements
 
                     @Override
                     public boolean isBlockedByNotification(float rawX, float rawY) {
+                        View notifView = mNotificationStackScrollLayoutController.getView();
+                        if (notifView != null) {
+                            int[] loc = new int[2];
+                            notifView.getLocationOnScreen(loc);
+                            float visibleTopY =
+                                    loc[1] + mNotificationStackScrollLayoutController.getTopPadding();
+                            if (rawY < visibleTopY) {
+                                return false;
+                            }
+                        }
                         ExpandableView child =
                                 mNotificationStackScrollLayoutController.getChildAtRawPosition(
                                         rawX, rawY);
