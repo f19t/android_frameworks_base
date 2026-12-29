@@ -19,6 +19,7 @@ import android.content.res.Resources
 import android.os.UserHandle
 import android.provider.Settings
 import com.android.internal.R
+import com.android.systemui.ext.statusbar.DuoStatusBarStore
 import com.android.systemui.util.settings.SecureSettings
 
 /**
@@ -46,7 +47,7 @@ fun getStatusBarIconBlocklist(
             UserHandle.USER_CURRENT) == 0
 
     // Filter out vibrate icon from the blocklist if the setting is on
-    return blocklist.filter { icon ->
+    return (blocklist.filter { icon ->
         !icon.equals(vibrateIconSlot) || showVibrateIcon
-    }
+    } + DuoStatusBarStore.blockedSlots(res)).distinct()
 }

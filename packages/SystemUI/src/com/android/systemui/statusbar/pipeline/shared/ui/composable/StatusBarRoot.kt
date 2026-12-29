@@ -78,6 +78,7 @@ import com.android.systemui.communal.ui.compose.extensions.detectLongPressGestur
 import com.android.systemui.compose.modifiers.sysUiResTagContainer
 import com.android.systemui.compose.modifiers.sysuiResTag
 import com.android.systemui.display.dagger.SystemUIDisplaySubcomponent.DisplayAware
+import com.android.systemui.ext.statusbar.DuoStatusBarIndicator
 import com.android.systemui.display.dagger.SystemUIDisplaySubcomponent.PerDisplaySingleton
 import com.android.systemui.headline.ui.compose.Headline
 import com.android.systemui.headline.ui.compose.drawWithHeadlineScrim
@@ -583,7 +584,7 @@ fun chipsMaxWidth(
     return (widthInPx / density).dp
 }
 
-/** Create a new [UnifiedBattery] and add it to the end of the system_icons container */
+/** Create a new [DuoStatusBarIndicator] and add it to the end of the system_icons container */
 private fun addBatteryComposable(
     phoneStatusBarView: PhoneStatusBarView,
     statusBarViewModel: HomeStatusBarViewModel,
@@ -591,15 +592,9 @@ private fun addBatteryComposable(
     val batteryComposeView =
         ComposeView(phoneStatusBarView.context).apply {
             setContent {
-                val viewModel =
-                    rememberViewModel(traceName = "UnifiedBattery") {
-                        statusBarViewModel.unifiedBatteryViewModel.create()
-                    }
-                BatteryWithPercent(
+                DuoStatusBarIndicator(
                     modifier = Modifier.sysUiResTagContainer().wrapContentSize(),
-                    viewModel = viewModel,
                     isDarkProvider = { statusBarViewModel.areaDark },
-                    showPercent = viewModel.isBatteryPercentSettingEnabled,
                 )
             }
             setId(R.id.battery_composable_view)
@@ -639,15 +634,9 @@ private fun addEndSideComposable(
                             statusBarViewModel.systemStatusIconBlockListInteractor,
                     )
 
-                    val viewModel =
-                        rememberViewModel(traceName = "UnifiedBattery") {
-                            statusBarViewModel.unifiedBatteryViewModel.create()
-                        }
-                    BatteryWithPercent(
-                        viewModel = viewModel,
+                    DuoStatusBarIndicator(
                         isDarkProvider = { statusBarViewModel.areaDark },
                         modifier = Modifier.wrapContentSize(),
-                        showPercent = viewModel.isBatteryPercentSettingEnabled,
                     )
                 }
             }

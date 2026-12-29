@@ -314,6 +314,7 @@ import javax.inject.Named;
         LowLightModule.class,
         LowLightClockModule.class,
         PerDisplayRepositoriesModule.class,
+        com.android.systemui.ext.statusbar.ExtStatusBarDuoModule.class,
         InputDeviceModule.class,
 },
         subcomponents = {

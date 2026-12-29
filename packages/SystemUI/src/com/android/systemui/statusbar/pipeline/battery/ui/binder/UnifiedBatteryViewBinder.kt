@@ -30,6 +30,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.repeatOnLifecycle
 import com.android.compose.theme.PlatformTheme
 import com.android.systemui.compose.modifiers.sysuiResTag
+import com.android.systemui.ext.statusbar.DuoStatusBarIndicator
 import com.android.systemui.lifecycle.rememberViewModel
 import com.android.systemui.lifecycle.repeatWhenAttached
 import com.android.systemui.scene.shared.flag.SceneContainerFlag
@@ -60,20 +61,14 @@ object UnifiedBatteryViewBinder {
                     )
                     setContent {
                         PlatformTheme {
-                            val viewModel =
-                                rememberViewModel(traceName = "UnifiedBattery") {
-                                    viewModelFactory.create()
-                                }
                             val isDark by
                                 isAreaDark.collectAsStateWithLifecycle(IsAreaDark { true })
-                            BatteryWithPercent(
+                            DuoStatusBarIndicator(
                                 modifier =
                                     Modifier
                                         .wrapContentSize()
                                         .sysuiResTag(BatteryViewModel.TEST_TAG),
-                                viewModel = viewModel,
                                 isDarkProvider = { isDark },
-                                showPercent = viewModel.isBatteryPercentSettingEnabled,
                             )
                         }
                     }
