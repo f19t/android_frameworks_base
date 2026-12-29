@@ -13,4 +13,6 @@
     <string name="ext_sidebar_edit">编辑</string>
     <string name="ext_sidebar_empty">点击下方编辑添加常用应用</string>
     <string name="ext_freeform_hun_hint">松手用小窗打开</string>
+    <bool name="config_ext_sidebar_transfer">true</bool>
+    <string name="ext_sidebar_transfer">中转站</string>
 </resources>

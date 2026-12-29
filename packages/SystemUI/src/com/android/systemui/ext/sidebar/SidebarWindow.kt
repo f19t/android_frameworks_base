@@ -51,6 +51,7 @@ internal class SidebarWindow(
     private val onToolScreenshot: () -> Unit,
     private val onToolRecord: () -> Unit,
     private val onToolLock: () -> Unit,
+    private val onTransfer: () -> Unit,
     private val onEdit: () -> Unit,
 ) {
     private var handleView: View? = null
@@ -186,6 +187,12 @@ internal class SidebarWindow(
         }
     }
 
+    var transferEnabled = false
+        set(value) {
+            if (field != value && isExpanded) hidePanel()
+            field = value
+        }
+
     private fun showPanel() {
         if (isExpanded) return
         val blurEnabled = windowManager.isCrossWindowBlurEnabled
@@ -236,6 +243,12 @@ internal class SidebarWindow(
                             hidePanel()
                             onToolLock()
                         },
+                        onTransfer = if (transferEnabled) {
+                            {
+                                hidePanel()
+                                onTransfer()
+                            }
+                        } else null,
                         onEdit = {
                             hidePanel()
                             onEdit()

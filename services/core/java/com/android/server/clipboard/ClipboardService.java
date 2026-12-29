@@ -621,6 +621,11 @@ public class ClipboardService extends SystemService {
                 scheduleAutoClear(userId, intendingUid, intendingDeviceId);
                 setPrimaryClipInternalLocked(clip, intendingUid, intendingDeviceId, sourcePackage);
             }
+            // Only explicit writes from the local user, never a profile's mirrored clipboard.
+            if (intendingDeviceId == DEVICE_ID_DEFAULT && intendingUid == Binder.getCallingUid()
+                    && callingPackage != null && callingPackage.equals(sourcePackage)) {
+                SidebarClipboard.offer(getContext(), mWorkerHandler, intendingUid, clip);
+            }
         }
 
         private void scheduleAutoClear(
