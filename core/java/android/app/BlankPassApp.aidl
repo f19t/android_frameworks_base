@@ -42,6 +42,9 @@ parcelable BlankPassApp {
     /** 不需要权限就能读的项目，每个应用都有。关闭空白后立即恢复真实。 */
     const int ITEMS_WITHOUT_PERMISSION = 32 + 128 + 256;
 
+    /** ITEM_* 的数量，readCounts 下标为 Integer.numberOfTrailingZeros(itemFlag)。 */
+    const int ITEM_COUNT = 11;
+
     String packageName;
     int userId;
     /** 应用会用到的项目。 */
@@ -50,4 +53,6 @@ parcelable BlankPassApp {
     int blank;
     /** 应用已经拿到权限的项目，不含不需要权限的。 */
     int granted;
+    /** 各项数据被拦截的读取次数（按 1 秒窗口防抖）。 */
+    int[] readCounts;
 }

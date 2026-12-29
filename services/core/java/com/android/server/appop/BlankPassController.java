@@ -40,6 +40,7 @@ import android.os.Environment;
 import android.os.Handler;
 import android.os.Process;
 import android.os.RemoteException;
+import android.os.SystemClock;
 import android.os.SystemProperties;
 import android.os.UserHandle;
 import android.provider.Settings;
@@ -50,6 +51,11 @@ import android.util.Slog;
 import android.util.SparseArray;
 import android.util.SparseIntArray;
 import android.view.inputmethod.InputMethodInfo;
+
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicIntegerArray;
+import java.util.concurrent.atomic.AtomicLongArray;
 
 import com.android.internal.annotations.GuardedBy;
 import com.android.internal.os.BackgroundThread;
@@ -264,7 +270,12 @@ public final class BlankPassController extends IBlankPassManager.Stub {
          */
         boolean active;
         final ArrayMap<AppKey, Integer> items = new ArrayMap<>();
+        final ArrayMap<AppKey, int[]> counts = new ArrayMap<>();
     }
+
+    /** 同一应用、同一项数据在 1 秒内连续检查只计 1 次。 */
+    private static final long COUNT_DEBOUNCE_MS = 1_000;
+    private static final long COUNTS_SAVE_DELAY_MS = 60_000;
 
     /** 当前线程正在处理的，是不是名单内的应用直接发来的 AppOps 请求。 */
     private static final ThreadLocal<Boolean> sAppRequest = new ThreadLocal<>();
@@ -273,10 +284,16 @@ public final class BlankPassController extends IBlankPassManager.Stub {
     private static volatile BlankPassController sInstance;
     /** uid 到正在给空白的项目，每次改动都整份替换。 */
     private static volatile SparseIntArray sBlank = new SparseIntArray(0);
+    /** 无锁读取计数：uid -> 长度 ITEM_COUNT 的计数数组。 */
+    private static final ConcurrentHashMap<Integer, AtomicIntegerArray> sUidCounts =
+            new ConcurrentHashMap<>();
+    private static final ConcurrentHashMap<Integer, AtomicLongArray> sUidLastRecordMs =
+            new ConcurrentHashMap<>();
 
     private final Context mContext;
     private final OpChangeNotifier mNotifier;
     private final Handler mHandler = BackgroundThread.getHandler();
+    private final AtomicBoolean mCountsSaveScheduled = new AtomicBoolean(false);
     private final PackageManagerInternal mPackageManager =
             LocalServices.getService(PackageManagerInternal.class);
     private final UserManagerInternal mUserManager =
@@ -293,24 +310,39 @@ public final class BlankPassController extends IBlankPassManager.Stub {
     /** 这个应用的某一项是否给空白。 */
     public static boolean isBlank(int uid, int item) {
         final SparseIntArray blank = sBlank;
-        if (blank.size() == 0) {
+        if (blank.size() == 0 || item == 0) {
             return false;
         }
-        if (Process.isPrivateComputeCoreUid(uid)) {
-            uid = Process.getAppUidForPrivateComputeCoreUid(uid);
+        return (blank.get(normalizeUid(uid)) & item) != 0;
+    }
+
+    /** 与 {@link #isBlank} 相同，但命中时按 1 秒防抖记录一次拦截计数（用于数据读取拦截点）。 */
+    public static boolean isBlankAndRecord(int uid, int item) {
+        if (!isBlank(uid, item)) {
+            return false;
         }
-        return (blank.get(uid) & item) != 0;
+        recordBlocked(uid, item);
+        return true;
     }
 
     /** 应用查询已安装的应用时，要不要对它隐藏这个应用。系统应用和有来往的应用由调用者排除。 */
     public static boolean isAppHidden(int callingUid, String packageName) {
-        return isBlank(callingUid, BlankPassApp.ITEM_APPS)
-                && !ALWAYS_VISIBLE_APPS.contains(packageName);
+        if (isBlank(callingUid, BlankPassApp.ITEM_APPS)
+                && !ALWAYS_VISIBLE_APPS.contains(packageName)) {
+            recordBlocked(callingUid, BlankPassApp.ITEM_APPS);
+            return true;
+        }
+        return false;
     }
 
     /** 即将把数据交给应用时的检查，是否按“忽略”处理。 */
     public static boolean shouldIgnoreNote(int code, int uid) {
-        return isBlank(uid, sOpItems.get(code));
+        final int item = sOpItems.get(code);
+        if (isBlank(uid, item)) {
+            recordBlocked(uid, item);
+            return true;
+        }
+        return false;
     }
 
     /**
@@ -320,8 +352,92 @@ public final class BlankPassController extends IBlankPassManager.Stub {
      * 所以不能只比较 uid，见 {@link #beginRequest}。
      */
     public static boolean shouldIgnoreCheck(int code, int uid) {
-        return shouldIgnoreNote(code, uid)
-                && !(Binder.getCallingUid() == uid && sAppRequest.get() != null);
+        final int item = sOpItems.get(code);
+        if (!isBlank(uid, item)) {
+            return false;
+        }
+        if (Binder.getCallingUid() == uid && sAppRequest.get() != null) {
+            return false;
+        }
+        recordBlocked(uid, item);
+        return true;
+    }
+
+    private static int normalizeUid(int uid) {
+        return Process.isPrivateComputeCoreUid(uid)
+                ? Process.getAppUidForPrivateComputeCoreUid(uid)
+                : uid;
+    }
+
+    private static void recordBlocked(int rawUid, int item) {
+        final int index = Integer.numberOfTrailingZeros(item);
+        if (index < 0 || index >= BlankPassApp.ITEM_COUNT) {
+            return;
+        }
+        final int uid = normalizeUid(rawUid);
+        final long now = SystemClock.elapsedRealtime();
+        final AtomicLongArray lastTimes = sUidLastRecordMs.computeIfAbsent(
+                uid, k -> new AtomicLongArray(BlankPassApp.ITEM_COUNT));
+        final long prev = lastTimes.get(index);
+        if (prev != 0 && now - prev < COUNT_DEBOUNCE_MS) {
+            return;
+        }
+        if (!lastTimes.compareAndSet(index, prev, now)) {
+            return;
+        }
+        final AtomicIntegerArray counts = sUidCounts.computeIfAbsent(
+                uid, k -> new AtomicIntegerArray(BlankPassApp.ITEM_COUNT));
+        counts.incrementAndGet(index);
+        final BlankPassController instance = sInstance;
+        if (instance != null) {
+            instance.scheduleCountsSave();
+        }
+    }
+
+    private void scheduleCountsSave() {
+        if (mCountsSaveScheduled.compareAndSet(false, true)) {
+            mHandler.postDelayed(() -> {
+                mCountsSaveScheduled.set(false);
+                synchronized (mLock) {
+                    for (int i = 0; i < mStates.size(); i++) {
+                        final int owner = mStates.keyAt(i);
+                        final UserState state = mStates.valueAt(i);
+                        if (syncCountsFromLiveLocked(state)) {
+                            save(owner, toJsonLocked(state));
+                        }
+                    }
+                }
+            }, COUNTS_SAVE_DELAY_MS);
+        }
+    }
+
+    @GuardedBy("mLock")
+    private boolean syncCountsFromLiveLocked(UserState state) {
+        boolean changed = false;
+        for (int i = 0; i < state.items.size(); i++) {
+            final AppKey key = state.items.keyAt(i);
+            final int uid = getUid(key);
+            if (uid < 0) {
+                continue;
+            }
+            final AtomicIntegerArray live = sUidCounts.get(uid);
+            if (live == null) {
+                continue;
+            }
+            int[] saved = state.counts.get(key);
+            if (saved == null) {
+                saved = new int[BlankPassApp.ITEM_COUNT];
+                state.counts.put(key, saved);
+            }
+            for (int j = 0; j < BlankPassApp.ITEM_COUNT; j++) {
+                final int v = live.get(j);
+                if (v != saved[j]) {
+                    saved[j] = v;
+                    changed = true;
+                }
+            }
+        }
+        return changed;
     }
 
     /**
@@ -496,7 +612,11 @@ public final class BlankPassController extends IBlankPassManager.Stub {
                 if (getUid(state.items.keyAt(i)) == uid) {
                     final int left = state.items.valueAt(i) & ~removed;
                     if (left == 0) {
+                        final AppKey removedKey = state.items.keyAt(i);
                         state.items.removeAt(i);
+                        state.counts.remove(removedKey);
+                        sUidCounts.remove(normalizeUid(uid));
+                        sUidLastRecordMs.remove(normalizeUid(uid));
                     } else {
                         state.items.setValueAt(i, left);
                     }
@@ -506,6 +626,29 @@ public final class BlankPassController extends IBlankPassManager.Stub {
             publishLocked();
         }
         Preconditions.checkState(failed == 0, "cannot revoke 0x" + Integer.toHexString(failed));
+    }
+
+    @Override
+    public void clearReadCounts(String packageName, int userId) {
+        final int owner = enforceCallerAndGetOwner();
+        final long identity = Binder.clearCallingIdentity();
+        try {
+            enforceProfile(owner, userId);
+            final AppKey key = new AppKey(packageName, userId);
+            final int uid = getUid(key);
+            if (uid >= 0) {
+                sUidCounts.remove(normalizeUid(uid));
+                sUidLastRecordMs.remove(normalizeUid(uid));
+            }
+            synchronized (mLock) {
+                final UserState state = getStateLocked(owner);
+                if (state.counts.remove(key) != null) {
+                    saveLaterLocked(owner);
+                }
+            }
+        } finally {
+            Binder.restoreCallingIdentity(identity);
+        }
     }
 
     /** 只允许系统和用平台密钥签名的应用调用，返回调用者所属的主用户。 */
@@ -636,7 +779,22 @@ public final class BlankPassController extends IBlankPassManager.Stub {
             app.granted |= BlankPassApp.ITEM_PHOTOS;
         }
         synchronized (mLock) {
-            app.blank = getItemsLocked(getStateLocked(owner), info.applicationInfo.uid);
+            final UserState state = getStateLocked(owner);
+            app.blank = getItemsLocked(state, info.applicationInfo.uid);
+            final int[] counts = new int[BlankPassApp.ITEM_COUNT];
+            final AtomicIntegerArray live = sUidCounts.get(normalizeUid(info.applicationInfo.uid));
+            if (live != null) {
+                for (int i = 0; i < BlankPassApp.ITEM_COUNT; i++) {
+                    counts[i] = live.get(i);
+                }
+            } else {
+                final int[] saved = state.counts.get(new AppKey(info.packageName, userId));
+                if (saved != null) {
+                    System.arraycopy(saved, 0, counts, 0,
+                            Math.min(saved.length, BlankPassApp.ITEM_COUNT));
+                }
+            }
+            app.readCounts = counts;
         }
         return app;
     }
@@ -848,10 +1006,26 @@ public final class BlankPassController extends IBlankPassManager.Stub {
         final SparseIntArray blank = new SparseIntArray();
         for (int i = 0; i < mStates.size(); i++) {
             final UserState state = mStates.valueAt(i);
-            for (int j = 0; state.active && j < state.items.size(); j++) {
-                final int uid = getUid(state.items.keyAt(j));
+            for (int j = 0; j < state.items.size(); j++) {
+                final AppKey key = state.items.keyAt(j);
+                final int uid = getUid(key);
                 if (uid >= 0) {
-                    blank.put(uid, blank.get(uid) | state.items.valueAt(j));
+                    final int normUid = normalizeUid(uid);
+                    final int[] saved = state.counts.get(key);
+                    if (saved != null) {
+                        sUidCounts.computeIfAbsent(normUid, k -> {
+                            final AtomicIntegerArray arr =
+                                    new AtomicIntegerArray(BlankPassApp.ITEM_COUNT);
+                            for (int c = 0; c < Math.min(saved.length, BlankPassApp.ITEM_COUNT);
+                                    c++) {
+                                arr.set(c, saved[c]);
+                            }
+                            return arr;
+                        });
+                    }
+                    if (state.active) {
+                        blank.put(uid, blank.get(uid) | state.items.valueAt(j));
+                    }
                 }
             }
         }
@@ -910,9 +1084,16 @@ public final class BlankPassController extends IBlankPassManager.Stub {
                     mStates.remove(userId);
                 }
                 for (int i = 0; i < mStates.size(); i++) {
-                    final ArrayMap<AppKey, Integer> items = mStates.valueAt(i).items;
-                    if (items.keySet().removeIf(key -> key.userId == userId
-                            && (packageName == null || key.packageName.equals(packageName)))) {
+                    final UserState state = mStates.valueAt(i);
+                    final ArrayMap<AppKey, Integer> items = state.items;
+                    if (items.keySet().removeIf(key -> {
+                        final boolean match = key.userId == userId
+                                && (packageName == null || key.packageName.equals(packageName));
+                        if (match) {
+                            state.counts.remove(key);
+                        }
+                        return match;
+                    })) {
                         saveLaterLocked(mStates.keyAt(i));
                     }
                 }
@@ -962,8 +1143,17 @@ public final class BlankPassController extends IBlankPassManager.Stub {
             final JSONArray apps = json.getJSONArray("apps");
             for (int i = 0; i < apps.length(); i++) {
                 final JSONObject app = apps.getJSONObject(i);
-                state.items.put(new AppKey(app.getString("package"), app.getInt("user")),
-                        app.getInt("items") & ALL_ITEMS);
+                final AppKey key = new AppKey(app.getString("package"), app.getInt("user"));
+                state.items.put(key, app.getInt("items") & ALL_ITEMS);
+                final JSONArray countsJson = app.optJSONArray("counts");
+                if (countsJson != null) {
+                    final int[] counts = new int[BlankPassApp.ITEM_COUNT];
+                    for (int j = 0; j < Math.min(countsJson.length(), BlankPassApp.ITEM_COUNT);
+                            j++) {
+                        counts[j] = Math.max(0, countsJson.optInt(j, 0));
+                    }
+                    state.counts.put(key, counts);
+                }
             }
         } catch (FileNotFoundException e) {
             // 还没有保存过。
@@ -978,10 +1168,20 @@ public final class BlankPassController extends IBlankPassManager.Stub {
         try {
             final JSONArray apps = new JSONArray();
             for (int i = 0; i < state.items.size(); i++) {
-                apps.put(new JSONObject()
-                        .put("package", state.items.keyAt(i).packageName)
-                        .put("user", state.items.keyAt(i).userId)
-                        .put("items", state.items.valueAt(i)));
+                final AppKey key = state.items.keyAt(i);
+                final JSONObject obj = new JSONObject()
+                        .put("package", key.packageName)
+                        .put("user", key.userId)
+                        .put("items", state.items.valueAt(i));
+                final int[] counts = state.counts.get(key);
+                if (counts != null) {
+                    final JSONArray arr = new JSONArray();
+                    for (int c : counts) {
+                        arr.put(c);
+                    }
+                    obj.put("counts", arr);
+                }
+                apps.put(obj);
             }
             return new JSONObject().put("active", state.active).put("apps", apps).toString();
         } catch (JSONException e) {
@@ -1011,6 +1211,7 @@ public final class BlankPassController extends IBlankPassManager.Stub {
             synchronized (mLock) {
                 final UserState state = mStates.get(owner);
                 if (state != null) {
+                    syncCountsFromLiveLocked(state);
                     save(owner, toJsonLocked(state));
                 }
             }

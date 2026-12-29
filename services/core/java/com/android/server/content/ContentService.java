@@ -1202,7 +1202,8 @@ public final class ContentService extends IContentService.Stub {
             mContext.checkCallingOrSelfPermission(Manifest.permission.GET_ACCOUNTS)
                 == PackageManager.PERMISSION_GRANTED
                 // 这里只看权限，不看 AppOps
-                && !BlankPassController.isBlank(Binder.getCallingUid(), BlankPassApp.ITEM_CONTACTS);
+                && !BlankPassController.isBlankAndRecord(
+                        Binder.getCallingUid(), BlankPassApp.ITEM_CONTACTS);
         final List<SyncInfo> results;
         final int callingUid = Binder.getCallingUid();
         final long identityToken = clearCallingIdentity();
