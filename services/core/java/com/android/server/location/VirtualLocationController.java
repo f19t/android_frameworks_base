@@ -425,19 +425,48 @@ public final class VirtualLocationController extends IVirtualLocationManager.Stu
         update();
     }
 
-    /** 只允许系统和用平台密钥签名的应用调用，返回调用者所属的主用户。 */
+    /** 只允许系统、平台签名应用和持有授权权限的 PermissionController 调用，返回调用者所属的主用户。 */
     private int enforceCallerAndGetOwner() {
         final int uid = Binder.getCallingUid();
+        final boolean hasGrantPerm = mContext.checkCallingPermission(
+                android.Manifest.permission.GRANT_RUNTIME_PERMISSIONS)
+                == PackageManager.PERMISSION_GRANTED;
         final long identity = Binder.clearCallingIdentity();
         try {
-            if (uid != Process.SYSTEM_UID && mContext.getPackageManager().checkSignatures(uid,
-                    Process.SYSTEM_UID) != PackageManager.SIGNATURE_MATCH) {
+            if (!isAuthorizedCaller(uid, hasGrantPerm)) {
                 throw new SecurityException("uid " + uid + " cannot manage virtual location");
             }
             return mUserManager.getProfileParentId(UserHandle.getUserId(uid));
         } finally {
             Binder.restoreCallingIdentity(identity);
         }
+    }
+
+    private boolean isAuthorizedCaller(int uid, boolean hasGrantPerm) {
+        if (uid == Process.SYSTEM_UID) {
+            return true;
+        }
+        final PackageManager pm = mContext.getPackageManager();
+        if (pm.checkSignatures(uid, Process.SYSTEM_UID) == PackageManager.SIGNATURE_MATCH) {
+            return true;
+        }
+        if (!hasGrantPerm) {
+            return false;
+        }
+        final String pcPkg = pm.getPermissionControllerPackageName();
+        if (pcPkg == null) {
+            return false;
+        }
+        final String[] pkgs = pm.getPackagesForUid(uid);
+        if (pkgs == null) {
+            return false;
+        }
+        for (String p : pkgs) {
+            if (pcPkg.equals(p)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     /** 应用的 uid。应用不存在，或不属于这个主用户时抛出异常。 */
