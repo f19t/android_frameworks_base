@@ -1495,6 +1495,7 @@ public final class ActivityThread extends ClientTransactionHandler
             ApplicationSharedMemory.setInstance(instance);
 
             BlankPass.init(coreSettings, config);
+            android.location.VirtualLocation.init(coreSettings);
             setCoreSettings(coreSettings);
 
             // Register the app for tracing as early as possible

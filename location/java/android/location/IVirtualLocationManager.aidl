@@ -23,7 +23,7 @@ import android.location.VirtualPlace;
  * 只允许用平台密钥签名的应用调用。每个用户的数据分开，工作资料和克隆空间归主用户管理。
  * 功能开关不在这里，见 Settings.Secure 的 ext_virtual_location。
  *
- * {@hide}
+ * @hide
  */
 interface IVirtualLocationManager {
     List<VirtualPlace> getPlaces();

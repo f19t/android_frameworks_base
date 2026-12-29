@@ -816,6 +816,9 @@ public class LocationProviderManager extends
         private int mNumLocationsDelivered = 0;
         @GuardedBy("mMultiplexerLock")
         private long mExpirationRealtimeMs = Long.MAX_VALUE;
+        @GuardedBy("mMultiplexerLock")
+        private boolean mVirtualTickScheduled = false;
+        private final Runnable mVirtualTick = this::onVirtualTick;
 
         protected <TTransport extends LocationTransport & ProviderTransport> LocationRegistration(
                 LocationRequest request,
@@ -874,6 +877,7 @@ public class LocationProviderManager extends
         @GuardedBy("mMultiplexerLock")
         @Override
         protected void onUnregister() {
+            stopVirtualTickLocked();
             // stop listening for provider enabled/disabled events
             removeEnabledListener(this);
 
@@ -917,6 +921,76 @@ public class LocationProviderManager extends
                     if (lastLocation != null) {
                         executeOperation(acceptLocationChange(LocationResult.wrap(lastLocation)));
                     }
+                }
+            }
+            syncVirtualTickLocked();
+        }
+
+        // TODO: remove suppression when GuardedBy analysis can recognize lock from super class
+        @SuppressWarnings("GuardedBy")
+        @GuardedBy("mMultiplexerLock")
+        @Override
+        protected void onInactive() {
+            stopVirtualTickLocked();
+            super.onInactive();
+        }
+
+        @GuardedBy("mMultiplexerLock")
+        boolean shouldRunVirtualTickLocked() {
+            return !LocationManager.PASSIVE_PROVIDER.equals(mName)
+                    && getRequest().getIntervalMillis() != LocationRequest.PASSIVE_INTERVAL
+                    && VirtualLocationController.isVirtual(getIdentity().getUid());
+        }
+
+        private long getVirtualTickIntervalMs() {
+            return Math.max(1000L, Math.min(60_000L, getRequest().getIntervalMillis()));
+        }
+
+        @GuardedBy("mMultiplexerLock")
+        void syncVirtualTickLocked() {
+            if (isActive() && shouldRunVirtualTickLocked()) {
+                if (!mVirtualTickScheduled) {
+                    mVirtualTickScheduled = true;
+                    FgThread.getHandler().postDelayed(mVirtualTick, getVirtualTickIntervalMs());
+                }
+            } else {
+                stopVirtualTickLocked();
+            }
+        }
+
+        @GuardedBy("mMultiplexerLock")
+        private void stopVirtualTickLocked() {
+            if (mVirtualTickScheduled) {
+                mVirtualTickScheduled = false;
+                FgThread.getHandler().removeCallbacks(mVirtualTick);
+            }
+        }
+
+        private void onVirtualTick() {
+            synchronized (mMultiplexerLock) {
+                mVirtualTickScheduled = false;
+                if (!isActive() || !shouldRunVirtualTickLocked()) {
+                    return;
+                }
+                final long intervalMs = getVirtualTickIntervalMs();
+                final Location last = getLastDeliveredLocation();
+                if (last != null) {
+                    final long ageMs = last.getElapsedRealtimeAgeMillis();
+                    if (ageMs < intervalMs * 4 / 5) {
+                        mVirtualTickScheduled = true;
+                        FgThread.getHandler().postDelayed(mVirtualTick,
+                                Math.max(200L, intervalMs - ageMs));
+                        return;
+                    }
+                }
+                final Location synthetic = VirtualLocationController.createLocation(
+                        getIdentity().getUid(), mName);
+                if (synthetic != null) {
+                    executeOperation(acceptLocationChange(LocationResult.wrap(synthetic)));
+                }
+                if (isActive() && shouldRunVirtualTickLocked()) {
+                    mVirtualTickScheduled = true;
+                    FgThread.getHandler().postDelayed(mVirtualTick, intervalMs);
                 }
             }
         }
@@ -2157,6 +2231,14 @@ public class LocationProviderManager extends
         }
     }
 
+    private final Runnable mVirtualLocationListener = () -> FgThread.getHandler().post(() ->
+            updateRegistrations(registration -> {
+                if (registration instanceof LocationRegistration lr) {
+                    lr.syncVirtualTickLocked();
+                }
+                return false;
+            }));
+
     @GuardedBy("mMultiplexerLock")
     @Override
     protected void onRegister() {
@@ -2176,11 +2258,13 @@ public class LocationProviderManager extends
         mScreenInteractiveHelper.addListener(mScreenInteractiveChangedListener);
         mEmergencyHelper.addOnEmergencyStateChangedListener(mEmergencyStateChangedListener);
         mPackageResetHelper.register(mPackageResetResponder);
+        VirtualLocationController.addListener(mVirtualLocationListener);
     }
 
     @GuardedBy("mMultiplexerLock")
     @Override
     protected void onUnregister() {
+        VirtualLocationController.removeListener(mVirtualLocationListener);
         mSettingsHelper.removeOnBackgroundThrottleIntervalChangedListener(
                 mBackgroundThrottleIntervalChangedListener);
         mSettingsHelper.removeOnBackgroundThrottlePackageWhitelistChangedListener(
