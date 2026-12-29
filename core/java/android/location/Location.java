@@ -1049,6 +1049,7 @@ public class Location implements Parcelable {
                 l.mMslAltitudeAccuracyMeters = in.readFloat();
             }
             l.mExtras = Bundle.setDefusable(in.readBundle(), true);
+            VirtualLocation.applyIfNeeded(l);
             return l;
         }
 

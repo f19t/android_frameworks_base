@@ -33,11 +33,13 @@ import android.location.IVirtualLocationManager;
 import android.location.Location;
 import android.location.LocationManager;
 import android.location.LocationResult;
+import android.location.VirtualLocation;
 import android.location.VirtualLocationRule;
 import android.location.VirtualPlace;
 import android.location.util.identity.CallerIdentity;
 import android.net.Uri;
 import android.os.Binder;
+import android.os.Bundle;
 import android.os.Environment;
 import android.os.Handler;
 import android.os.Process;
@@ -191,6 +193,49 @@ public final class VirtualLocationController extends IVirtualLocationManager.Stu
             location.setAccuracy(DEFAULT_ACCURACY_M);
         }
         return move(location, target);
+    }
+
+    /** 与 {@link #replace} 相同，用于单个 Location（例如地理围栏判断）。 */
+    @Nullable
+    public static Location replaceLocation(CallerIdentity identity, @Nullable Location location) {
+        final Target target = location == null ? null : findTarget(identity.getUid());
+        return target == null ? location : move(location, target);
+    }
+
+    /** 没有真实信号时，按指定 provider 生成一条带当前时间戳的虚拟位置。 */
+    @Nullable
+    public static Location createLocation(int uid, String provider) {
+        if (LocationManager.PASSIVE_PROVIDER.equals(provider)) {
+            return null;
+        }
+        final Target target = findTarget(uid);
+        if (target == null) {
+            return null;
+        }
+        final Location location = new Location(provider);
+        location.setTime(System.currentTimeMillis());
+        location.setElapsedRealtimeNanos(SystemClock.elapsedRealtimeNanos());
+        location.setAccuracy(DEFAULT_ACCURACY_M);
+        return move(location, target);
+    }
+
+    /**
+     * 应用进程启动时，将当前虚拟目标坐标注入 coreSettings，供 {@link VirtualLocation}
+     * 在 {@link Location#CREATOR} 中替换经由谷歌服务交付的位置。跳过系统和 GMS 进程。
+     */
+    public static Bundle addAppSettings(int uid, Bundle coreSettings) {
+        if (!UserHandle.isApp(uid)) {
+            return coreSettings;
+        }
+        final Target target = findTarget(uid);
+        if (target == null) {
+            return coreSettings;
+        }
+        final Bundle settings = new Bundle(coreSettings);
+        settings.putBoolean(VirtualLocation.KEY_ACTIVE, true);
+        settings.putDouble(VirtualLocation.KEY_LAT, target.latitude);
+        settings.putDouble(VirtualLocation.KEY_LON, target.longitude);
+        return settings;
     }
 
     /**

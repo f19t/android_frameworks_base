@@ -1493,6 +1493,7 @@ public final class ActivityThread extends ClientTransactionHandler
             instance.closeFileDescriptor();
             ApplicationSharedMemory.setInstance(instance);
 
+            android.location.VirtualLocation.init(coreSettings);
             setCoreSettings(coreSettings);
 
             // Register the app for tracing as early as possible

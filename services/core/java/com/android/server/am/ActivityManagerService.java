@@ -520,6 +520,7 @@ import com.android.server.am.psc.ProcessRecordInternal;
 import com.android.server.am.psc.ProcessStateController;
 import com.android.server.am.psc.UidRecordInternal;
 import com.android.server.appop.AppOpsService;
+import com.android.server.location.VirtualLocationController;
 import com.android.server.compat.PlatformCompat;
 import com.android.server.contentcapture.ContentCaptureManagerInternal;
 import com.android.server.crashrecovery.CrashRecoveryHelper;
@@ -5468,7 +5469,11 @@ public class ActivityManagerService extends IActivityManager.Stub
                         preBindInfo.configuration,
                         app.getCompat(),
                         getCommonServicesLocked(app.isolated),
-                        mCoreSettingsObserver.getCoreSettings(app.userId),
+                        VirtualLocationController.addAppSettings(
+                                Process.isSdkSandboxUid(app.uid)
+                                        ? Process.getAppUidForSdkSandboxUid(app.uid)
+                                        : app.info.uid,
+                                mCoreSettingsObserver.getCoreSettings(app.userId)),
                         buildSerial,
                         autofillOptions,
                         contentCaptureOptions,
