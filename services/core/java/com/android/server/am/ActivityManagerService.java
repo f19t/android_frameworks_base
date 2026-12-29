@@ -295,6 +295,7 @@ import android.app.IProcessObserver;
 import android.app.IServiceConnection;
 import android.app.IStopUserCallback;
 import android.app.ITaskStackListener;
+import android.app.ITombstoneManager;
 import android.app.IUiAutomationConnection;
 import android.app.IUidFrozenStateChangedCallback;
 import android.app.IUidObserver;
@@ -774,6 +775,7 @@ public class ActivityManagerService extends IActivityManager.Stub
     public final IntentFirewall mIntentFirewall;
 
     private MemoryLimiter mMemoryLimiter;
+    private TombstoneController mTombstoneController;
 
     /**
      * The global lock for AMS, it's de-facto the ActivityManagerService object as of now.
@@ -2633,6 +2635,7 @@ public class ActivityManagerService extends IActivityManager.Stub
         mApplicationSharedMemoryReadOnlyFd = null;
         sCreatorTokenCacheCleaner = new Handler(mHandlerThread.getLooper());
         mMemoryLimiter = MemoryLimiter.getDefaultMemoryLimiter(mContext);
+        mTombstoneController = new TombstoneController(this, mContext);
     }
 
     // Note: This method is invoked on the main thread but may need to attach various
@@ -2716,6 +2719,7 @@ public class ActivityManagerService extends IActivityManager.Stub
         mAppRestrictionController = new AppRestrictionController(mContext, this);
 
         mMemoryLimiter = MemoryLimiter.getDefaultMemoryLimiter(mContext);
+        mTombstoneController = new TombstoneController(this, mContext);
 
         mUseFifoUiScheduling = SystemProperties.getInt("sys.use_fifo_ui", 0) != 0;
 
@@ -2799,6 +2803,11 @@ public class ActivityManagerService extends IActivityManager.Stub
      */
     MemoryLimiter getMemoryLimiter() {
         return mMemoryLimiter;
+    }
+
+    @Override
+    public ITombstoneManager getTombstoneManager() {
+        return mTombstoneController;
     }
 
     private void start() {
@@ -2943,6 +2952,10 @@ public class ActivityManagerService extends IActivityManager.Stub
                 return false;
             }
 
+            if (!TombstoneController.shouldAllowAssociationLocked(
+                    this, pkg1, uid1, pkg2, uid2)) {
+                return false;
+            }
             // For non-PCC: If no explicit associations are provided in the manifest at this
             // stage, then the app is allowed associations with any package.
             return true;
@@ -9697,6 +9710,9 @@ public class ActivityManagerService extends IActivityManager.Stub
             mProcessList.onSystemReady();
             mAppRestrictionController.onSystemReady();
             mMemoryLimiter.onSystemReady();
+            if (mTombstoneController != null) {
+                mTombstoneController.systemReady();
+            }
             mSystemReady = true;
             t.traceEnd();
         }
@@ -20402,7 +20418,8 @@ public class ActivityManagerService extends IActivityManager.Stub
 
             if (freezePolicy) {
                 if (!com.android.server.notification.Flags.allowFreezingIdleNls()
-                        && newOomAdj < CACHED_APP_MIN_ADJ) {
+                        && newOomAdj < CACHED_APP_MIN_ADJ
+                        && !TombstoneController.isStrictUid(app.uid)) {
                     Slog.wtfStack(TAG, "Unexpected non-cached process may get frozen soon: "
                             + " name: " + app.processName
                             + " newOomAdj: " + newOomAdj
@@ -20419,7 +20436,11 @@ public class ActivityManagerService extends IActivityManager.Stub
                             + " curSchedGroup: " + app.getCurrentSchedulingGroup());
                 }
                 // This process should be frozen.
-                if (immediate && !app.isFrozen()) {
+                final long tombstoneDelayMs =
+                        TombstoneController.getStrictFreezeDelayMs((ProcessRecord) app);
+                if (tombstoneDelayMs > 0 && !app.isFrozen() && !app.isPendingFreeze()) {
+                    mCachedAppOptimizer.freezeAppAsyncLSP((ProcessRecord) app, tombstoneDelayMs);
+                } else if (immediate && !app.isFrozen()) {
                     // And it will be frozen immediately.
                     mCachedAppOptimizer.freezeAppAsyncAtEarliestLSP((ProcessRecord) app);
                 } else if (!app.isFrozen() && !app.isPendingFreeze()) {
