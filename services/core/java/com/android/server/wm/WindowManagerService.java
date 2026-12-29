@@ -258,6 +258,7 @@ import android.view.ContentRecordingSession;
 import android.view.Display;
 import android.view.DisplayInfo;
 import android.view.Gravity;
+import android.view.IAppRefreshRateManager;
 import android.view.IAppTransitionAnimationSpecsFuture;
 import android.view.ICrossWindowBlurEnabledListener;
 import android.view.IDecorViewGestureListener;
@@ -1178,6 +1179,7 @@ public class WindowManagerService extends IWindowManager.Stub
     }
 
     final HighRefreshRateDenylist mHighRefreshRateDenylist;
+    final AppRefreshRateController mAppRefreshRateController;
 
     // Maintainer of a collection of all possible DisplayInfo for all configurations of the
     // logical displays.
@@ -1537,6 +1539,7 @@ public class WindowManagerService extends IWindowManager.Stub
         mDragDropController = new DragDropController(this, mH.getLooper());
 
         mHighRefreshRateDenylist = HighRefreshRateDenylist.create(context.getResources());
+        mAppRefreshRateController = new AppRefreshRateController(this, context);
 
         mConstants = new WindowManagerConstants(this, DeviceConfigInterface.REAL);
         mConstants.start(new HandlerExecutor(mH));
@@ -4894,6 +4897,15 @@ public class WindowManagerService extends IWindowManager.Stub
         }
     }
 
+    @Override
+    public IAppRefreshRateManager getAppRefreshRateManager() {
+        return mAppRefreshRateController;
+    }
+
+    float getExtAppMaxRefreshRate(String packageName) {
+        return mAppRefreshRateController.getMaxRefreshRateForPackage(packageName);
+    }
+
     @Nullable
     Boolean resetIgnoreOrientationRequest(int displayId) {
         synchronized (mGlobalLock) {
@@ -6125,6 +6137,7 @@ public class WindowManagerService extends IWindowManager.Stub
         if (mAppLockController != null) {
             mAppLockController.systemReady();
         }
+        mAppRefreshRateController.start();
     }
 
 
@@ -7264,6 +7277,7 @@ public class WindowManagerService extends IWindowManager.Stub
     private void dumpHighRefreshRateBlacklist(PrintWriter pw) {
         pw.println("WINDOW MANAGER HIGH REFRESH RATE BLACKLIST (dumpsys window refresh)");
         mHighRefreshRateDenylist.dump(pw);
+        mAppRefreshRateController.dump(pw);
     }
 
     private void dumpTraceStatus(PrintWriter pw) {

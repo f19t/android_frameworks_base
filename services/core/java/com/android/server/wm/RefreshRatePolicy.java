@@ -132,6 +132,15 @@ class RefreshRatePolicy {
             // Unspecified, use default mode.
             return 0;
         }
+        final float extMax = mWmService.getExtAppMaxRefreshRate(w.getOwningPackage());
+        if (extMax > 0f) {
+            for (Display.Mode mode : mDisplayInfo.supportedModes) {
+                if (preferredDisplayModeId == mode.getModeId()
+                        && mode.getRefreshRate() > extMax + RefreshRateRange.FLOAT_TOLERANCE) {
+                    return 0;
+                }
+            }
+        }
         return preferredDisplayModeId;
     }
 
@@ -240,6 +249,9 @@ class RefreshRatePolicy {
             return w.mFrameRateVote.reset();
         }
 
+        final String packageName = w.getOwningPackage();
+        final float extMax = mWmService.getExtAppMaxRefreshRate(packageName);
+
         // If the app set a preferredDisplayModeId, the preferred refresh rate is the refresh rate
         // of that mode id.
         if (refreshRateSwitchingType != SWITCHING_TYPE_RENDER_FRAME_RATE_ONLY) {
@@ -247,7 +259,10 @@ class RefreshRatePolicy {
             if (preferredModeId > 0) {
                 for (Display.Mode mode : mDisplayInfo.supportedModes) {
                     if (preferredModeId == mode.getModeId()) {
-                        return w.mFrameRateVote.update(mode.getRefreshRate(),
+                        final float rate = extMax > 0f
+                                ? Math.min(mode.getRefreshRate(), extMax)
+                                : mode.getRefreshRate();
+                        return w.mFrameRateVote.update(rate,
                                 Surface.FRAME_RATE_COMPATIBILITY_EXACT,
                                 SurfaceControl.FRAME_RATE_SELECTION_STRATEGY_OVERRIDE_CHILDREN);
                     }
@@ -256,7 +271,10 @@ class RefreshRatePolicy {
         }
 
         if (w.mAttrs.preferredRefreshRate > 0) {
-            return w.mFrameRateVote.update(w.mAttrs.preferredRefreshRate,
+            final float rate = extMax > 0f
+                    ? Math.min(w.mAttrs.preferredRefreshRate, extMax)
+                    : w.mAttrs.preferredRefreshRate;
+            return w.mFrameRateVote.update(rate,
                     Surface.FRAME_RATE_COMPATIBILITY_DEFAULT,
                     SurfaceControl.FRAME_RATE_SELECTION_STRATEGY_OVERRIDE_CHILDREN);
         }
@@ -264,9 +282,11 @@ class RefreshRatePolicy {
         // If the app didn't set a preferred mode id or refresh rate, but it is part of the deny
         // list, we return the low refresh rate as the preferred one.
         if (refreshRateSwitchingType != SWITCHING_TYPE_RENDER_FRAME_RATE_ONLY) {
-            final String packageName = w.getOwningPackage();
             if (mHighRefreshRateDenylist.isDenylisted(packageName)) {
-                return w.mFrameRateVote.update(mLowRefreshRateMode.getRefreshRate(),
+                final float rate = extMax > 0f
+                        ? Math.min(mLowRefreshRateMode.getRefreshRate(), extMax)
+                        : mLowRefreshRateMode.getRefreshRate();
+                return w.mFrameRateVote.update(rate,
                         Surface.FRAME_RATE_COMPATIBILITY_EXACT,
                         SurfaceControl.FRAME_RATE_SELECTION_STRATEGY_OVERRIDE_CHILDREN);
             }
@@ -282,20 +302,25 @@ class RefreshRatePolicy {
             return 0;
         }
 
-        if (w.mAttrs.preferredMinDisplayRefreshRate > 0) {
-            return w.mAttrs.preferredMinDisplayRefreshRate;
-        }
-
         String packageName = w.getOwningPackage();
-        // If app is using Camera, we set both the min and max refresh rate to the camera's
-        // preferred refresh rate to make sure we don't end up with a refresh rate lower
-        // than the camera capture rate, which will lead to dropping camera frames.
-        RefreshRateRange range = mNonHighRefreshRatePackages.get(packageName);
-        if (range != null) {
-            return range.min;
-        }
+        final float extMax = mWmService.getExtAppMaxRefreshRate(packageName);
 
-        return 0;
+        float min = 0;
+        if (w.mAttrs.preferredMinDisplayRefreshRate > 0) {
+            min = w.mAttrs.preferredMinDisplayRefreshRate;
+        } else {
+            // If app is using Camera, we set both the min and max refresh rate to the camera's
+            // preferred refresh rate to make sure we don't end up with a refresh rate lower
+            // than the camera capture rate, which will lead to dropping camera frames.
+            RefreshRateRange range = mNonHighRefreshRatePackages.get(packageName);
+            if (range != null) {
+                min = range.min;
+            }
+        }
+        if (extMax > 0f && min > extMax) {
+            return extMax;
+        }
+        return min;
     }
 
     float getPreferredMaxRefreshRate(WindowState w) {
@@ -305,17 +330,22 @@ class RefreshRatePolicy {
             return 0;
         }
 
-        if (w.mAttrs.preferredMaxDisplayRefreshRate > 0) {
-            return w.mAttrs.preferredMaxDisplayRefreshRate;
-        }
-
         final String packageName = w.getOwningPackage();
-        // If app is using Camera, force it to default (lower) refresh rate.
-        RefreshRateRange range = mNonHighRefreshRatePackages.get(packageName);
-        if (range != null) {
-            return range.max;
-        }
+        final float extMax = mWmService.getExtAppMaxRefreshRate(packageName);
 
-        return 0;
+        float max = 0;
+        if (w.mAttrs.preferredMaxDisplayRefreshRate > 0) {
+            max = w.mAttrs.preferredMaxDisplayRefreshRate;
+        } else {
+            // If app is using Camera, force it to default (lower) refresh rate.
+            RefreshRateRange range = mNonHighRefreshRatePackages.get(packageName);
+            if (range != null) {
+                max = range.max;
+            }
+        }
+        if (extMax > 0f) {
+            return max > 0f ? Math.min(max, extMax) : extMax;
+        }
+        return max;
     }
 }

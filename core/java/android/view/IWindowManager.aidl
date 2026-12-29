@@ -36,6 +36,7 @@ import android.os.IRemoteCallback;
 import android.os.ParcelFileDescriptor;
 import android.view.DisplayCutout;
 import android.view.DisplayInfo;
+import android.view.IAppRefreshRateManager;
 import android.view.IAppTransitionAnimationSpecsFuture;
 import android.view.ICrossWindowBlurEnabledListener;
 import android.view.IDisplayWindowInsetsController;
@@ -1260,4 +1261,11 @@ interface IWindowManager
      * Returns whether the display with {@code displayId} ignores orientation request.
      */
     boolean getIgnoreOrientationRequest(int displayId);
+
+    /**
+     * Returns the per-app max refresh rate manager.
+     *
+     * @hide
+     */
+    IAppRefreshRateManager getAppRefreshRateManager();
 }
