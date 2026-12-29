@@ -25,6 +25,8 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -78,6 +80,7 @@ internal fun SidebarPanel(
     onToolScreenshot: () -> Unit,
     onToolRecord: () -> Unit,
     onToolLock: () -> Unit,
+    onTransfer: (() -> Unit)?,
     onEdit: () -> Unit,
 ) {
     val colors = ExtColors.current
@@ -112,6 +115,7 @@ internal fun SidebarPanel(
                 .clip(RoundedCornerShape(28.dp))
                 .background(panelColor)
                 .border(1.dp, colors.outline, RoundedCornerShape(28.dp))
+                .verticalScroll(rememberScrollState())
                 .padding(start = 12.dp, end = 12.dp, top = 18.dp, bottom = 12.dp),
     ) {
         Text(
@@ -227,6 +231,22 @@ internal fun SidebarPanel(
             }
         }
 
+        if (onTransfer != null) {
+            Spacer(Modifier.height(14.dp))
+            Box(
+                modifier = Modifier.fillMaxWidth().height(44.dp)
+                    .clip(RoundedCornerShape(22.dp))
+                    .background(colors.glassFill)
+                    .clickable {
+                        ExtHaptics.click(view)
+                        onTransfer()
+                    },
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(stringResource(R.string.ext_sidebar_transfer), color = colors.text,
+                    fontSize = 14.sp, fontWeight = FontWeight.Medium)
+            }
+        }
         Spacer(Modifier.height(14.dp))
         Box(
             modifier =

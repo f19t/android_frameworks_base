@@ -170,6 +170,21 @@ constructor(
                         .getSystemService(PowerManager::class.java)
                         ?.goToSleep(SystemClock.uptimeMillis())
                 },
+                onTransfer = {
+                    val intent = Intent().setClassName(
+                        TRANSFER_PACKAGE, "$TRANSFER_PACKAGE.TransferActivity"
+                    ).putExtra("left", !config.settings.value.isRight)
+                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    if (!keyguardStateController.isShowing) {
+                        try {
+                            context.startActivityAsUser(intent, UserHandle.CURRENT)
+                        } catch (_: SecurityException) {
+                            // The target may be unavailable in a restricted user.
+                        } catch (_: android.content.ActivityNotFoundException) {
+                            // Older builds may not yet contain ExtTransfer.
+                        }
+                    }
+                },
                 onEdit = {
                     val intent =
                         Intent(ACTION_FREEFORM_SETTINGS)
@@ -200,6 +215,24 @@ constructor(
         notifCollection.addCollectionListener(notifListener)
 
         if (!sidebarIntegrated) return
+        if (context.resources.getBoolean(R.bool.config_ext_sidebar_transfer)) {
+            scope.launch {
+                combine(
+                    featureSettings.isEnabled(KEY_SIDEBAR),
+                    featureSettings.isEnabled("ext_sidebar_transfer"),
+                    featureSettings.isEnabled("ext_sidebar_history"),
+                ) { sidebar, transfer, history -> (sidebar && transfer) to history }
+                    .collect { (enabled, _) ->
+                        window.transferEnabled = enabled
+                        // Receiver rereads its own user's flags before clearing data or updating share.
+                        context.sendBroadcastAsUser(
+                            Intent("org.f19t.transfer.SYNC")
+                                .setClassName(TRANSFER_PACKAGE, "$TRANSFER_PACKAGE.SyncReceiver"),
+                            UserHandle.CURRENT,
+                        )
+                    }
+            }
+        }
         val keyguardShowing = callbackFlow {
             val cb =
                 object : KeyguardStateController.Callback {
@@ -227,6 +260,7 @@ constructor(
     }
 
     companion object {
+        private const val TRANSFER_PACKAGE = "org.f19t.transfer"
         private const val KEY_SIDEBAR = "ext_sidebar"
         private const val ISLAND_PACKAGE = "org.f19t.island"
         private const val SETTINGS_PACKAGE = "org.f19t.settings"
