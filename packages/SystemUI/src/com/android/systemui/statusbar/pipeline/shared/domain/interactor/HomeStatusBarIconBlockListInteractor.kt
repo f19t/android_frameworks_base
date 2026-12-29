@@ -20,6 +20,7 @@ import android.content.res.Resources
 import android.provider.Settings
 import com.android.systemui.dagger.SysUISingleton
 import com.android.systemui.dagger.qualifiers.Main
+import com.android.systemui.ext.statusbar.DuoStatusBarStore
 import com.android.systemui.res.R
 import com.android.systemui.shared.settings.data.repository.SecureSettingsRepository
 import com.android.systemui.statusbar.systemstatusicons.domain.interactor.SystemStatusIconBlocklistInteractor
@@ -35,6 +36,8 @@ constructor(@Main res: Resources, secureSettingsRepository: SecureSettingsReposi
     SystemStatusIconBlocklistInteractor {
     private val defaultBlockedIcons =
         res.getStringArray(R.array.config_collapsed_statusbar_icon_blocklist)
+
+    private val duoBlockedIcons = DuoStatusBarStore.blockedSlots(res)
 
     private val vibrateIconSlot = res.getString(com.android.internal.R.string.status_bar_volume)
 
@@ -52,6 +55,7 @@ constructor(@Main res: Resources, secureSettingsRepository: SecureSettingsReposi
             } else {
                 defaultSet.add(vibrateIconSlot)
             }
+            defaultSet.addAll(duoBlockedIcons)
 
             defaultSet
         }
