@@ -200,6 +200,14 @@ constructor(
             }
         }
 
+        ExtScreenshotIslandAction.maybeAddButton(
+            context,
+            packageManager,
+            actionsCallback,
+            ::onDeferrableActionTapped,
+            actionExecutor,
+        )
+
         actionsCallback.provideActionButton(
             ActionButtonAppearance(
                 AppCompatResources.getDrawable(context, R.drawable.ic_screenshot_delete),
