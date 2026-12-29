@@ -38,10 +38,8 @@ fun MainSwitchPreference(model: SwitchPreferenceModel) {
 internal fun MainSwitchPreference(model: SwitchPreferenceModel, modifier: Modifier) {
     Surface(
         modifier = Modifier.padding(SettingsSpace.small1),
-        color = MaterialTheme.colorScheme.primaryContainer,
-        shape =
-            if (isSpaExpressiveEnabled) SettingsShape.CornerFull
-            else SettingsShape.CornerExtraLarge1,
+        color = MaterialTheme.colorScheme.surfaceBright,
+        shape = SettingsShape.CornerLarge2,
     ) {
         InternalSwitchPreference(
             title = model.title,

@@ -55,7 +55,7 @@ abstract class SettingsBasePreferenceFragment : PreferenceFragmentCompat() {
                 setDivider(null)
             }
             if (isPreferenceSpacingEnabled) {
-                listView?.addItemDecoration(MarginItemDecoration())
+                listView?.addItemDecoration(ExtSettingsCardDecoration(requireContext()))
             }
         }
 

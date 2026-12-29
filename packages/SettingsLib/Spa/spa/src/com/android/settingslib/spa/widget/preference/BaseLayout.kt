@@ -30,20 +30,24 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import com.android.settingslib.spa.framework.compose.highlightBackground
 import com.android.settingslib.spa.framework.compose.thenIf
 import com.android.settingslib.spa.framework.theme.SettingsDimension
 import com.android.settingslib.spa.framework.theme.SettingsOpacity.alphaForEnabled
-import com.android.settingslib.spa.framework.theme.SettingsShape
 import com.android.settingslib.spa.framework.theme.SettingsSize
 import com.android.settingslib.spa.framework.theme.SettingsSpace
 import com.android.settingslib.spa.framework.theme.SettingsTheme
 import com.android.settingslib.spa.framework.theme.isSpaExpressiveEnabled
 import com.android.settingslib.spa.widget.ui.LocalIsInCategory
+import com.android.settingslib.spa.widget.ui.LocalShowTopDivider
 import com.android.settingslib.spa.widget.ui.SettingsTitle
 
 @Composable
@@ -60,6 +64,11 @@ internal fun BaseLayout(
     widget: @Composable () -> Unit = {},
 ) {
     val surfaceBright = MaterialTheme.colorScheme.surfaceBright
+    val dividerColor = MaterialTheme.colorScheme.outlineVariant
+    val showTopDivider = isSpaExpressiveEnabled && LocalIsInCategory.current && LocalShowTopDivider.current
+    val dividerStartDp =
+        if (icon != null) paddingStart + SettingsSize.medium3 + SettingsSpace.extraSmall6
+        else paddingStart
     Row(
         modifier =
             modifier
@@ -71,8 +80,27 @@ internal fun BaseLayout(
                 .thenIf(isSpaExpressiveEnabled && LocalIsInCategory.current) {
                     Modifier.highlightBackground(
                         originalColor = surfaceBright,
-                        shape = SettingsShape.CornerExtraSmall2,
+                        shape = RectangleShape,
                     )
+                }
+                .thenIf(showTopDivider) {
+                    Modifier.drawWithContent {
+                        drawContent()
+                        val strokePx = 0.5.dp.toPx().coerceAtLeast(1f)
+                        val startPx = dividerStartDp.toPx()
+                        val endPx = paddingEnd.toPx()
+                        val isRtl = layoutDirection == LayoutDirection.Rtl
+                        val xStart = if (isRtl) endPx else startPx
+                        val xEnd = if (isRtl) size.width - startPx else size.width - endPx
+                        if (xEnd > xStart) {
+                            drawLine(
+                                color = dividerColor,
+                                start = Offset(xStart, strokePx / 2f),
+                                end = Offset(xEnd, strokePx / 2f),
+                                strokeWidth = strokePx,
+                            )
+                        }
+                    }
                 }
                 .padding(end = paddingEnd),
         verticalAlignment = Alignment.CenterVertically,

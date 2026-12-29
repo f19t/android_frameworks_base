@@ -35,8 +35,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.tooling.preview.Preview
+import androidx.compose.ui.unit.dp
 import com.android.settingslib.spa.framework.compose.thenIf
 import com.android.settingslib.spa.framework.theme.SettingsDimension
 import com.android.settingslib.spa.framework.theme.SettingsShape
@@ -63,7 +67,7 @@ fun CategoryTitle(title: String) {
                     else SettingsDimension.itemPaddingEnd,
                 bottom = SettingsSpace.extraSmall4,
             ),
-        color = MaterialTheme.colorScheme.primary,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
         style =
             if (isSpaExpressiveEnabled) MaterialTheme.typography.labelLargeEmphasized
             else MaterialTheme.typography.labelMedium,
@@ -83,6 +87,7 @@ fun Category(
     content: @Composable ColumnScope.() -> Unit,
 ) {
     var displayTitle by remember { mutableStateOf(false) }
+    val surfaceBright = MaterialTheme.colorScheme.surfaceBright
     Column(
         modifier =
             Modifier.thenIf(isSpaExpressiveEnabled && displayTitle) {
@@ -100,18 +105,36 @@ fun Category(
                         displayTitle = coordinates.size.height > 0
                     }
                     .thenIf(isSpaExpressiveEnabled) {
-                        Modifier.fillMaxWidth().clip(SettingsShape.CornerLarge2)
+                        Modifier.fillMaxWidth()
+                            .clip(SettingsShape.CornerLarge2)
+                            .drawWithContent {
+                                drawContent()
+                                // 擦除卡片首行顶部的 0.5dp 分隔线，仅保留组内行间分隔线
+                                drawRect(
+                                    color = surfaceBright,
+                                    topLeft = Offset.Zero,
+                                    size = Size(size.width, 1.dp.toPx()),
+                                )
+                            }
                     },
-            verticalArrangement =
-                if (isSpaExpressiveEnabled) Arrangement.spacedBy(SettingsSpace.extraSmall1)
-                else Arrangement.Top,
-            content = { CompositionLocalProvider(LocalIsInCategory provides true) { content() } },
+            verticalArrangement = Arrangement.Top,
+            content = {
+                CompositionLocalProvider(
+                    LocalIsInCategory provides true,
+                    LocalShowTopDivider provides true,
+                ) {
+                    content()
+                }
+            },
         )
     }
 }
 
 /** LocalIsInCategory containing the if the current composable is in a category. */
 internal val LocalIsInCategory = staticCompositionLocalOf { false }
+
+/** 是否在卡片内条目顶部绘制内缩细分隔线（LazyCategory 首行可设为 false）。 */
+internal val LocalShowTopDivider = staticCompositionLocalOf { true }
 
 @Preview
 @Composable
