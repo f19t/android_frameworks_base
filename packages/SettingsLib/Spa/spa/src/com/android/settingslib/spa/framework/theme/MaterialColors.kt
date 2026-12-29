@@ -29,16 +29,8 @@ import androidx.compose.ui.platform.LocalContext
 
 @Composable
 internal fun materialColorScheme(isDarkTheme: Boolean): ColorScheme {
-    val context = LocalContext.current
     return remember(isDarkTheme) {
-        when {
-            Build.VERSION.SDK_INT >= Build.VERSION_CODES.S -> {
-                if (isDarkTheme) dynamicDarkColorScheme(context)
-                else dynamicLightColorScheme(context)
-            }
-            isDarkTheme -> darkColorScheme()
-            else -> lightColorScheme()
-        }
+        if (isDarkTheme) extSpaDarkColorScheme() else extSpaLightColorScheme()
     }
 }
 

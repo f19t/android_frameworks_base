@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- 卡片内缩细分隔线（深色 rgba(255,255,255,0.10)），见 docs/视觉规范.md -->
+    <color name="ext_settings_divider_color">#1AFFFFFF</color>
+    <!-- 列表右侧箭头颜色 -->
+    <color name="ext_settings_chevron_color">#FF7E8591</color>
+</resources>

@@ -102,6 +102,10 @@ open class SettingsPreferenceGroupAdapter @JvmOverloads constructor(
         }
     }
 
+    /** 返回指定位置在卡片中的状态（state_first / state_middle / state_last / state_single / 0）。 */
+    fun getItemPositionState(position: Int): Int =
+        if (position in mItemPositionStates.indices) mItemPositionStates[position] else 0
+
     @SuppressLint("RestrictedApi")
     override fun onBindViewHolder(holder: PreferenceViewHolder, position: Int) {
         super.onBindViewHolder(holder, position)

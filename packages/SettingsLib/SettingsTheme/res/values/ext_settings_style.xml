@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- 卡片内缩细分隔线（浅色 rgba(21,23,27,0.08)），见 docs/视觉规范.md -->
+    <color name="ext_settings_divider_color">#1415171B</color>
+    <!-- 列表右侧箭头颜色 -->
+    <color name="ext_settings_chevron_color">#FF8A909B</color>
+    <!-- 无标题卡片之间的间距 -->
+    <dimen name="ext_settings_card_gap">12dp</dimen>
+    <!-- 分隔线距离卡片边缘的水平内边距 -->
+    <dimen name="ext_settings_divider_edge_inset">14dp</dimen>
+</resources>

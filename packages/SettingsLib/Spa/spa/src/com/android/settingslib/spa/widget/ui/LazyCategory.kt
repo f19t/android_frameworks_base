@@ -72,7 +72,7 @@ fun LazyCategory(
                 end = SettingsSpace.small1,
                 bottom = bottomPadding,
             ),
-        verticalArrangement = Arrangement.spacedBy(SettingsSpace.extraSmall1),
+        verticalArrangement = Arrangement.Top,
         state = state,
     ) {
         item(contentType = "header") { header() }
@@ -103,7 +103,12 @@ fun LazyCategory(
             val bottomRadius = if (isLastInGroup) SettingsRadius.large2 else SettingsRadius.none
             val shape = RoundedCornerShape(topRadius, topRadius, bottomRadius, bottomRadius)
             Box(modifier = Modifier.clip(shape)) {
-                CompositionLocalProvider(LocalIsInCategory provides true) { content(index) }
+                CompositionLocalProvider(
+                    LocalIsInCategory provides true,
+                    LocalShowTopDivider provides !isFirstInGroup,
+                ) {
+                    content(index)
+                }
             }
         }
 

@@ -20,7 +20,7 @@
     android:height="18dp"
     android:viewportWidth="960"
     android:viewportHeight="960"
-    android:tint="@color/settingslib_materialColorOnSurfaceVariant"
+    android:tint="@color/ext_settings_chevron_color"
     android:autoMirrored="true">
     <path
         android:fillColor="@android:color/white"
