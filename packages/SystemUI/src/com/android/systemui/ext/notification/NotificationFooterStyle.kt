@@ -69,6 +69,16 @@ internal object NotificationFooterStyle {
         var appliedExt: Boolean = false,
     )
 
+    private class EmptyFooterSnapshot(
+        val background: Drawable?,
+        val paddingLeft: Int,
+        val paddingTop: Int,
+        val paddingRight: Int,
+        val paddingBottom: Int,
+        val minHeight: Int,
+        var appliedExt: Boolean = false,
+    )
+
     private val snapshots = WeakHashMap<View, Snapshot>()
 
     @JvmStatic
@@ -220,6 +230,76 @@ internal object NotificationFooterStyle {
 
         installPressAndHaptics(settingsBtn)
         installPressAndHaptics(clearAllBtn)
+        settingsBtn.setOnLongClickListener { v ->
+            ExtHaptics.longPress(v)
+            historyBtn.callOnClick()
+            true
+        }
+    }
+
+    /** 将空态底部的“通知历史 / 管理”文字按钮装饰为半透明胶囊按钮。 */
+    @JvmStatic
+    fun styleEmptyFooter(footerText: TextView?) {
+        if (footerText == null) return
+        val snap =
+            (footerText.getTag(R.id.ext_empty_footer_snapshot) as? EmptyFooterSnapshot)
+                ?: EmptyFooterSnapshot(
+                        background = footerText.background,
+                        paddingLeft = footerText.paddingLeft,
+                        paddingTop = footerText.paddingTop,
+                        paddingRight = footerText.paddingRight,
+                        paddingBottom = footerText.paddingBottom,
+                        minHeight = footerText.minHeight,
+                    )
+                    .also { footerText.setTag(R.id.ext_empty_footer_snapshot, it) }
+
+        if (!NotificationStyle.enabled) {
+            if (snap.appliedExt) {
+                footerText.background = snap.background
+                footerText.setPadding(
+                    snap.paddingLeft,
+                    snap.paddingTop,
+                    snap.paddingRight,
+                    snap.paddingBottom,
+                )
+                footerText.minHeight = snap.minHeight
+                footerText.setOnTouchListener(null)
+                footerText.scaleX = 1f
+                footerText.scaleY = 1f
+                snap.appliedExt = false
+            }
+            return
+        }
+
+        val ctx = footerText.context
+        val density = ctx.resources.displayMetrics.density
+        val minHeightPx = (36f * density).toInt()
+        val horizPadPx = (16f * density).toInt()
+        val vertPadPx = (8f * density).toInt()
+        val cornerPx = minHeightPx / 2f
+        val base =
+            GradientDrawable().apply {
+                shape = GradientDrawable.RECTANGLE
+                cornerRadius = cornerPx
+                setColor(NotificationStyle.cardColor(ctx))
+                setStroke(
+                    NotificationStyle.cardStrokeWidthPx(ctx),
+                    NotificationStyle.cardStrokeColor(ctx),
+                )
+            }
+        val mask =
+            GradientDrawable().apply {
+                shape = GradientDrawable.RECTANGLE
+                cornerRadius = cornerPx
+                setColor(Color.WHITE)
+            }
+        footerText.background =
+            RippleDrawable(ColorStateList.valueOf(NotificationStyle.glassFillColor(ctx)), base, mask)
+        footerText.setPadding(horizPadPx, vertPadPx, horizPadPx, vertPadPx)
+        footerText.minHeight = minHeightPx
+        footerText.gravity = Gravity.CENTER
+        installPressAndHaptics(footerText)
+        snap.appliedExt = true
     }
 
     private fun stylePillButton(
@@ -231,11 +311,16 @@ internal object NotificationFooterStyle {
         cornerRadiusPx: Float,
         horizontalPaddingPx: Int,
     ) {
+        val ctx = button.context
         val base =
             GradientDrawable().apply {
                 shape = GradientDrawable.RECTANGLE
                 cornerRadius = cornerRadiusPx
                 setColor(bgColor)
+                setStroke(
+                    NotificationStyle.cardStrokeWidthPx(ctx),
+                    NotificationStyle.cardStrokeColor(ctx),
+                )
             }
         val mask =
             GradientDrawable().apply {
@@ -281,6 +366,7 @@ internal object NotificationFooterStyle {
         settingsBtn.setTextSize(TypedValue.COMPLEX_UNIT_PX, snap.settingsTextSizePx)
         settingsBtn.typeface = snap.settingsTypeface
         settingsBtn.setOnTouchListener(null)
+        settingsBtn.setOnLongClickListener(null)
         settingsBtn.scaleX = 1f
         settingsBtn.scaleY = 1f
 
@@ -305,8 +391,8 @@ internal object NotificationFooterStyle {
         button.setOnTouchListener { v, event ->
             when (event.actionMasked) {
                 MotionEvent.ACTION_DOWN -> {
-                    (v.getTag(TAG_SPRING_X) as? SpringAnimation)?.cancel()
-                    (v.getTag(TAG_SPRING_Y) as? SpringAnimation)?.cancel()
+                    (v.getTag(R.id.ext_footer_spring_x) as? SpringAnimation)?.cancel()
+                    (v.getTag(R.id.ext_footer_spring_y) as? SpringAnimation)?.cancel()
                     v.animate()
                         .scaleX(PRESS_SCALE)
                         .scaleY(PRESS_SCALE)

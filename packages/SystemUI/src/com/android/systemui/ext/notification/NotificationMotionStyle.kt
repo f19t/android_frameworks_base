@@ -1,0 +1,94 @@
+/*
+ * Copyright (C) 2026 f19t
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *      http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
+package com.android.systemui.ext.notification
+
+import android.content.Context
+import com.android.systemui.scene.shared.flag.SceneContainerFlag
+import com.android.systemui.statusbar.notification.emptyshade.ui.view.EmptyShadeIconView
+import com.android.systemui.statusbar.notification.emptyshade.ui.view.EmptyShadeView
+import com.android.systemui.statusbar.notification.footer.ui.view.FooterView
+import com.android.systemui.statusbar.notification.row.ExpandableNotificationRow
+import com.android.systemui.statusbar.notification.row.ExpandableView
+import com.android.systemui.statusbar.notification.stack.AmbientState
+import com.android.systemui.statusbar.notification.stack.SectionHeaderView
+
+/**
+ * 通知列表下拉错峰入场动效，与控制中心瀑布流保持相同的 cubic ease-out 节奏。
+ *
+ * 不引用 SplitShade，确保 feature/notification-style 可独立编译。
+ */
+object NotificationMotionStyle {
+    private const val MAX_STAGGER_CARDS = 6
+    private const val STAGGER_STEP = 0.055f
+    private const val BASE_OFFSET_DP = 16f
+    private const val OFFSET_STEP_DP = 5f
+    private const val MIN_SCALE = 0.94f
+
+    @JvmStatic
+    fun applyPullDownStagger(
+        visibleChildren: List<ExpandableView>,
+        ambientState: AmbientState,
+        context: Context,
+    ) {
+        if (!NotificationStyle.enabled ||
+            SceneContainerFlag.isEnabled ||
+            ambientState.isOnKeyguard ||
+            !ambientState.isExpansionChanging ||
+            ambientState.isBouncerInTransit ||
+            ambientState.qsExpansionFraction >= 0.05f
+        ) {
+            return
+        }
+
+        val expansion = ambientState.expansionFraction
+        if (expansion <= 0f || expansion >= 1f) return
+
+        val density = context.resources.displayMetrics.density
+        val trackedHun = ambientState.trackedHeadsUpRow
+        var cardIndex = 0
+
+        for (i in visibleChildren.indices) {
+            if (cardIndex >= MAX_STAGGER_CARDS) break
+            val view = visibleChildren[i]
+            if (view is FooterView || view is EmptyShadeView || view is EmptyShadeIconView) {
+                continue
+            }
+            if (view !is ExpandableNotificationRow && view !is SectionHeaderView) {
+                continue
+            }
+            if (view === trackedHun || view.isPinned || view.isHeadsUpAnimatingAway) {
+                continue
+            }
+
+            val viewState = view.viewState ?: continue
+            if (viewState.hidden) continue
+
+            val delay = cardIndex * STAGGER_STEP
+            val local = ((expansion - delay) / (1f - delay)).coerceIn(0f, 1f)
+            val inv = 1f - local
+            val eased = 1f - inv * inv * inv
+            val offsetY = -(1f - eased) * (BASE_OFFSET_DP + cardIndex * OFFSET_STEP_DP) * density
+            val scale = MIN_SCALE + (1f - MIN_SCALE) * eased
+
+            viewState.setYTranslation(viewState.getYTranslation() + offsetY, "ext_pull_stagger")
+            viewState.scaleX = scale
+            viewState.scaleY = scale
+            viewState.setAlpha((viewState.getAlpha() * eased).coerceIn(0f, 1f), "ext_pull_stagger")
+            cardIndex++
+        }
+    }
+}

@@ -4,6 +4,20 @@
     <!-- 设置 App 据此判断系统是否包含新的通知样式 -->
     <bool name="config_ext_notification_style">true</bool>
     <string name="ext_notif_settings">Notification settings</string>
+    <string name="ext_notif_history">Notification history</string>
+    <string name="ext_silent_notifications_count">%1$d silent notifications</string>
+    <string name="ext_silent_notifications_title">Silent notifications</string>
+    <string name="ext_silent_notifications_collapse">Collapse</string>
     <item name="ext_footer_spring_x" type="id" />
     <item name="ext_footer_spring_y" type="id" />
+    <item name="ext_notif_action_snapshot" type="id" />
+    <item name="ext_notif_progress_snapshot" type="id" />
+    <item name="ext_notif_expand_snapshot" type="id" />
+    <item name="ext_action_spring_x" type="id" />
+    <item name="ext_action_spring_y" type="id" />
+    <item name="ext_silent_header_tag" type="id" />
+    <item name="ext_silent_section_snapshot" type="id" />
+    <item name="ext_silent_icon_strip" type="id" />
+    <item name="ext_silent_chevron" type="id" />
+    <item name="ext_empty_footer_snapshot" type="id" />
 </resources>

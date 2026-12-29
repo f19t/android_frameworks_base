@@ -103,6 +103,10 @@ public class SectionHeaderView extends StackScrollerDecorView {
      * @param enabled
      */
     public void setClearSectionButtonEnabled(boolean enabled) {
+        if (com.android.systemui.ext.notification.SilentSectionCollapse.isStyledCollapsed(this)) {
+            mClearAllButton.setVisibility(View.GONE);
+            return;
+        }
         mClearAllButton.setVisibility(enabled ? View.VISIBLE : View.GONE);
     }
 
@@ -117,6 +121,13 @@ public class SectionHeaderView extends StackScrollerDecorView {
     public void setOnHeaderClickListener(View.OnClickListener listener) {
         mLabelClickListener = listener;
         mLabelView.setOnClickListener(listener);
+    }
+
+    /** 恢复分组头原始的点击跳转设置监听器。 */
+    public void restoreOriginalHeaderClickListener() {
+        if (mLabelView != null) {
+            mLabelView.setOnClickListener(mLabelClickListener);
+        }
     }
 
     @Override

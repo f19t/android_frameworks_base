@@ -120,6 +120,9 @@ internal constructor(
     /** Reinflates the entire notification header, including all decoration views. */
     fun reinflateViews() {
         silentHeaderController.reinflateView(parent)
+        com.android.systemui.ext.notification.SilentSectionCollapse.markSilentHeader(
+            silentHeaderView
+        )
         alertingHeaderController.reinflateView(parent)
         peopleHeaderController.reinflateView(parent)
         incomingHeaderController.reinflateView(parent)

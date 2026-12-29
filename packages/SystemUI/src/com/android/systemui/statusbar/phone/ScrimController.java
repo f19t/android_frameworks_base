@@ -1694,6 +1694,10 @@ public class ScrimController implements ViewTreeObserver.OnPreDrawListener, Dump
     }
 
     private int getShadePanelColor() {
+        if (com.android.systemui.ext.notification.NotificationStyle.getEnabled()) {
+            return com.android.systemui.ext.notification.NotificationStyle.panelColor(
+                    mContext, isBlurCurrentlySupported());
+        }
         return ShadeColors.shadePanel(mContext, isBlurCurrentlySupported(), true);
     }
 

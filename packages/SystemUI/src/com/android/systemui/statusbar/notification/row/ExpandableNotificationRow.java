@@ -1316,6 +1316,9 @@ public class ExpandableNotificationRow extends ActivatableNotificationView
         if (notificationRowTransparency()) {
             updateBackgroundTint();
         }
+        if (com.android.systemui.ext.notification.NotificationStyle.getEnabled()) {
+            updateExtHeadsUpRoundness();
+        }
         setChronometerRunning(mLastChronometerRunning);
         if (isAboveShelf() != wasAboveShelf) {
             mAboveShelfChangedListener.onAboveShelfStateChanged(!wasAboveShelf);
@@ -1880,6 +1883,9 @@ public class ExpandableNotificationRow extends ActivatableNotificationView
         }
         if (notificationRowTransparency()) {
             updateBackgroundTint();
+        }
+        if (changed && com.android.systemui.ext.notification.NotificationStyle.getEnabled()) {
+            updateExtHeadsUpRoundness();
         }
     }
 
@@ -4293,7 +4299,28 @@ public class ExpandableNotificationRow extends ActivatableNotificationView
     }
 
     @Override
+    float calculateMaxRadius() {
+        if (com.android.systemui.ext.notification.NotificationStyle.getEnabled()
+                && (isPinned() || isHeadsUpAnimatingAway())) {
+            return com.android.systemui.ext.notification.NotificationStyle
+                    .headsUpCornerRadiusPx(getContext());
+        }
+        return super.calculateMaxRadius();
+    }
+
+    private void updateExtHeadsUpRoundness() {
+        updateMaxRadius();
+        updateSmallRoundness();
+        updateBaseRoundness();
+        applyRoundnessAndInvalidate();
+    }
+
+    @Override
     protected void dispatchDraw(Canvas canvas) {
+        if (com.android.systemui.ext.notification.NotificationStyle.getEnabled()) {
+            com.android.systemui.ext.notification.NotificationGroupStackDrawer.drawBehind(
+                    canvas, this);
+        }
         canvas.save();
         if (mExpandingClipPath != null && (mExpandAnimationRunning || mChildIsExpanding)) {
             // If we're launching a notification, let's clip if a clip rounded to the clipPath

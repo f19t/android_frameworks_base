@@ -3783,6 +3783,7 @@ public final class NotificationPanelViewController implements
             }
         }
         if (state == STATE_CLOSED) {
+            com.android.systemui.ext.notification.SilentSectionCollapse.resetOnShadeClosed();
             mQsController.setExpandImmediate(false);
             // Close the status bar in the next frame so we can show the end of the animation.
             mView.post(mMaybeHideExpandedRunnable);

@@ -1,4 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="ext_notif_settings">通知设置</string>
+    <string name="ext_notif_history">通知历史</string>
+    <string name="ext_silent_notifications_count">%1$d 条静音通知</string>
+    <string name="ext_silent_notifications_title">静音通知</string>
+    <string name="ext_silent_notifications_collapse">收起</string>
 </resources>
