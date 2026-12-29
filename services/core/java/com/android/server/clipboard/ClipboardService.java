@@ -1444,7 +1444,7 @@ public class ClipboardService extends SystemService {
         }
         // 空白通行证：只能读到自己复制的内容。
         if (op == AppOpsManager.OP_READ_CLIPBOARD
-                && BlankPassController.isBlank(uid, BlankPassApp.ITEM_CLIPBOARD)
+                && BlankPassController.isBlankAndRecord(uid, BlankPassApp.ITEM_CLIPBOARD)
                 && !isClipOwner(uid, userId, intendingDeviceId)) {
             return false;
         }

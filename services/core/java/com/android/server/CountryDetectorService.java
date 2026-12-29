@@ -140,7 +140,8 @@ public class CountryDetectorService extends ICountryDetector.Stub {
 
     /** 国家主要来自手机网络和 SIM 卡，这个服务又不检查权限。 */
     private static boolean isCallerNoSim() {
-        return BlankPassController.isBlank(Binder.getCallingUid(), BlankPassApp.ITEM_NO_SIM);
+        return BlankPassController.isBlankAndRecord(
+                Binder.getCallingUid(), BlankPassApp.ITEM_NO_SIM);
     }
 
     /**

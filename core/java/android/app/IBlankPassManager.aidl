@@ -40,4 +40,7 @@ interface IBlankPassManager {
      * @throws IllegalStateException 有权限没能收回，对应的项目仍然给空白
      */
     void setBlank(String packageName, int userId, int items, boolean blank);
+
+    /** 清空指定应用的拦截读取计数。 */
+    void clearReadCounts(String packageName, int userId);
 }

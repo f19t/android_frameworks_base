@@ -149,7 +149,7 @@ public class LegacyPermissionManagerService extends ILegacyPermissionManager.Stu
             return PackageManager.PERMISSION_DENIED;
         }
         // 下面的检查对新应用会丢掉“忽略”的结果，应用收到的是异常而不是空号码；有短信权限时还能读到真号码。
-        if (BlankPassController.isBlank(uid, BlankPassApp.ITEM_PHONE)) {
+        if (BlankPassController.isBlankAndRecord(uid, BlankPassApp.ITEM_PHONE)) {
             return AppOpsManager.MODE_IGNORED;
         }
         // If the target SDK version is below R then also check for READ_PHONE_STATE; prior to R
@@ -193,7 +193,7 @@ public class LegacyPermissionManagerService extends ILegacyPermissionManager.Stu
             return PackageManager.PERMISSION_GRANTED;
         }
         // 只靠短信权限读号码的应用，也不能因为短信给了空白而收到异常。
-        if (BlankPassController.isBlank(uid, BlankPassApp.ITEM_SMS)
+        if (BlankPassController.isBlankAndRecord(uid, BlankPassApp.ITEM_SMS)
                 && mInjector.checkPermission(android.Manifest.permission.READ_SMS, pid, uid)
                         == PackageManager.PERMISSION_GRANTED) {
             return AppOpsManager.MODE_IGNORED;

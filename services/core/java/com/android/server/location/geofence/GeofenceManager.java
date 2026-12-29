@@ -43,6 +43,7 @@ import com.android.internal.annotations.GuardedBy;
 import com.android.server.FgThread;
 import com.android.server.PendingIntentUtils;
 import com.android.server.location.LocationPermissions;
+import com.android.server.location.VirtualLocationController;
 import com.android.server.location.injector.Injector;
 import com.android.server.location.injector.LocationPermissionsHelper;
 import com.android.server.location.injector.LocationUsageLogger;
@@ -179,7 +180,8 @@ public class GeofenceManager extends
 
         @Override
         protected void onActive() {
-            Location location = getLastLocation();
+            Location location = VirtualLocationController.replaceLast(
+                    mIdentity, FUSED_PROVIDER, getLastLocation());
             if (location != null) {
                 executeOperation(onLocationChanged(location));
             }
@@ -217,8 +219,13 @@ public class GeofenceManager extends
         }
 
         double getDistanceToBoundary(Location location) {
-            if (!location.equals(mCachedLocation)) {
-                mCachedLocation = location;
+            final Location effective = VirtualLocationController.replaceLocation(
+                    mIdentity, location);
+            if (effective == null) {
+                return Double.MAX_VALUE;
+            }
+            if (!effective.equals(mCachedLocation)) {
+                mCachedLocation = effective;
                 mCachedLocationDistanceM = mCenter.distanceTo(mCachedLocation);
             }
 
@@ -232,7 +239,12 @@ public class GeofenceManager extends
                 return null;
             }
 
-            mCachedLocation = location;
+            final Location effective = VirtualLocationController.replaceLocation(
+                    mIdentity, location);
+            if (effective == null) {
+                return null;
+            }
+            mCachedLocation = effective;
             mCachedLocationDistanceM = mCenter.distanceTo(mCachedLocation);
 
             int oldState = mGeofenceState;
@@ -399,6 +411,13 @@ public class GeofenceManager extends
         return true;
     }
 
+    private final Runnable mVirtualLocationListener = () -> FgThread.getHandler().post(() ->
+            deliverToListeners(registration -> {
+                final Location location = VirtualLocationController.replaceLast(
+                        registration.getIdentity(), FUSED_PROVIDER, getLastLocation());
+                return location != null ? registration.onLocationChanged(location) : null;
+            }));
+
     @Override
     protected void onRegister() {
         mUserInfoHelper.addListener(mUserChangedListener);
@@ -406,6 +425,7 @@ public class GeofenceManager extends
         mSettingsHelper.addOnLocationPackageBlacklistChangedListener(
                 mLocationPackageBlacklistChangedListener);
         mLocationPermissionsHelper.addListener(mLocationPermissionsListener);
+        VirtualLocationController.addListener(mVirtualLocationListener);
     }
 
     @Override
@@ -415,6 +435,7 @@ public class GeofenceManager extends
         mSettingsHelper.removeOnLocationPackageBlacklistChangedListener(
                 mLocationPackageBlacklistChangedListener);
         mLocationPermissionsHelper.removeListener(mLocationPermissionsListener);
+        VirtualLocationController.removeListener(mVirtualLocationListener);
     }
 
     @Override
