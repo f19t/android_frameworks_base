@@ -43,4 +43,10 @@ interface ITombstoneManager {
 
     /** 清空链式启动拦截计数。 */
     void clearBlockedCounts();
+
+    /**
+     * 更新应用在小窗中的形态（仅平台签名/SystemUI 调用）。
+     * state: 0 = NONE（无）, 1 = VISIBLE（普通小窗/迷你态豁免冻结）, 2 = EDGE_DOCKED（贴边延迟 180 秒冻结）。
+     */
+    void setFreeformTaskState(String packageName, int userId, int state);
 }

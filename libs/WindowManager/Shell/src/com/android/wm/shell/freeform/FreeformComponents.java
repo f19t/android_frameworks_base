@@ -17,6 +17,7 @@
 package com.android.wm.shell.freeform;
 
 import com.android.wm.shell.ShellTaskOrganizer;
+import com.android.wm.shell.ext.freeform.ExtFreeformConfig;
 import com.android.wm.shell.shared.desktopmode.DesktopState;
 import com.android.wm.shell.transition.Transitions;
 
@@ -51,6 +52,8 @@ public class FreeformComponents {
      * not enabled
      */
     public static boolean requiresFreeformComponents(DesktopState desktopState) {
-        return desktopState.isFreeformEnabled() || desktopState.overridesShowAppHandle();
+        return desktopState.isFreeformEnabled()
+                || desktopState.overridesShowAppHandle()
+                || ExtFreeformConfig.isEnabled();
     }
 }

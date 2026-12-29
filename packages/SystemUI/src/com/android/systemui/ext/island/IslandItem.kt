@@ -42,6 +42,8 @@ data class IslandItem(
     val media: IslandMedia? = null,
     /** 点击卡片时打开对应的应用。 */
     val onOpen: (() -> Unit)? = null,
+    /** 长按卡片时以小窗打开对应的应用（仅 ext_freeform 开启时生效）。 */
+    val onOpenFreeform: (() -> Unit)? = null,
     /** 可选覆盖收起态和重点数字配色（用于万能上岛分类区分）。 */
     val tintOverride: Color? = null,
     /** 可选覆盖展开态图标徽章底色。 */

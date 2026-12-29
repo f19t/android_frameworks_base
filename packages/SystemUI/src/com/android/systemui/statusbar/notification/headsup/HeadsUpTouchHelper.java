@@ -143,6 +143,19 @@ public class HeadsUpTouchHelper implements Gefingerpoken {
                         + " movedEnough:" + movedEnough
                         + " downward:" + downward;
                 if (mTouchingHeadsUpView && movedEnough && downward) {
+                    NotificationEntry topHun = mHeadsUpManager.getTopEntry();
+                    if (h > 0 && topHun != null && mPickedChild != null
+                            && mPickedChild.getKey().equals(topHun.getKey())
+                            && com.android.systemui.ext.freeform.ExtHeadsUpFreeformHelper
+                            .shouldLaunchFreeform(mCallback.getContext(), topHun, h)) {
+                        ExpandableNotificationRow target = mPickedChild;
+                        mHeadsUpManager.unpinAll(true, "HeadsUpTouchHelper.extFreeform");
+                        clearNotificationEffects();
+                        endMotion();
+                        com.android.systemui.ext.freeform.ExtHeadsUpFreeformHelper
+                                .tryLaunchFreeform(target, topHun);
+                        return true;
+                    }
                     if (!SceneContainerFlag.isEnabled()) {
                         setTrackingHeadsUp(true, "Intercept MOVE");
                         mCollapseSnoozes = h < 0;

@@ -178,6 +178,9 @@ constructor(
                     }
                 ),
             onOpen = call.intent?.let { intent -> { open(intent) } },
+            onOpenFreeform = call.intent?.let { intent ->
+                { com.android.wm.shell.ext.freeform.ExtFreeformBridge.openPendingIntentInFreeform(intent) }
+            },
         )
     }
 
@@ -258,6 +261,9 @@ constructor(
             progress = progressOf(content),
             actions = notification?.let { actionsOf(it) } ?: emptyList(),
             onOpen = notification?.contentIntent?.let { intent -> { open(intent) } },
+            onOpenFreeform = notification?.contentIntent?.let { intent ->
+                { com.android.wm.shell.ext.freeform.ExtFreeformBridge.openPendingIntentInFreeform(intent) }
+            },
             tintOverride = extStyle?.second,
             badgeOverride = extStyle?.third,
         )

@@ -836,11 +836,16 @@ public class ActivityTaskManagerService extends IActivityTaskManager.Stub {
     // Lineage sdk activity related helper
     private LineageActivityManager mLineageActivityManager;
 
+    /** 开发/测试开关 ext_freeform 的快速无锁快照，供 WindowState 判断 IME inset 隔离。 */
+    static volatile boolean sExtFreeformActive;
+
     private final class SettingObserver extends ContentObserver {
         private final Uri mFontScaleUri = Settings.System.getUriFor(FONT_SCALE);
         private final Uri mHideErrorDialogsUri = Settings.Global.getUriFor(HIDE_ERROR_DIALOGS);
         private final Uri mFontWeightAdjustmentUri = Settings.Secure.getUriFor(
                 Settings.Secure.FONT_WEIGHT_ADJUSTMENT);
+        private final Uri mExtMasterUri = Settings.Secure.getUriFor("ext_features_enabled");
+        private final Uri mExtFreeformUri = Settings.Secure.getUriFor("ext_freeform");
 
         SettingObserver() {
             super(mH);
@@ -850,6 +855,8 @@ public class ActivityTaskManagerService extends IActivityTaskManager.Stub {
                     UserHandle.USER_ALL);
             resolver.registerContentObserver(
                     mFontWeightAdjustmentUri, false, this, UserHandle.USER_ALL);
+            resolver.registerContentObserver(mExtMasterUri, false, this, UserHandle.USER_ALL);
+            resolver.registerContentObserver(mExtFreeformUri, false, this, UserHandle.USER_ALL);
         }
 
         @Override
@@ -864,6 +871,8 @@ public class ActivityTaskManagerService extends IActivityTaskManager.Stub {
                     }
                 } else if (mFontWeightAdjustmentUri.equals(uri)) {
                     updateFontWeightAdjustmentIfNeeded(userId);
+                } else if (mExtMasterUri.equals(uri) || mExtFreeformUri.equals(uri)) {
+                    retrieveSettings(mContext.getContentResolver());
                 }
             }
         }
@@ -937,10 +946,17 @@ public class ActivityTaskManagerService extends IActivityTaskManager.Stub {
     }
 
     public void retrieveSettings(ContentResolver resolver) {
+        final boolean extFreeformEnabled =
+                Settings.Secure.getIntForUser(resolver, "ext_features_enabled", 1,
+                        UserHandle.USER_SYSTEM) != 0
+                        && Settings.Secure.getIntForUser(resolver, "ext_freeform", 0,
+                        UserHandle.USER_SYSTEM) == 1;
+        sExtFreeformActive = extFreeformEnabled;
         final boolean freeformWindowManagement =
                 mContext.getPackageManager().hasSystemFeature(FEATURE_FREEFORM_WINDOW_MANAGEMENT)
                         || Settings.Global.getInt(
-                        resolver, DEVELOPMENT_ENABLE_FREEFORM_WINDOWS_SUPPORT, 0) != 0;
+                        resolver, DEVELOPMENT_ENABLE_FREEFORM_WINDOWS_SUPPORT, 0) != 0
+                        || extFreeformEnabled;
 
         final boolean supportsMultiWindow = ActivityTaskManager.supportsMultiWindow(mContext);
         final boolean supportsPictureInPicture = supportsMultiWindow &&

@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- 设置 App 据此判断系统是否包含自研小窗与侧边栏 -->
+    <bool name="config_ext_freeform">true</bool>
+    <bool name="config_ext_sidebar">true</bool>
+
+    <string name="ext_sidebar_apps_header">小窗打开</string>
+    <string name="ext_sidebar_tools_header">工具</string>
+    <string name="ext_sidebar_tool_island">截屏上岛</string>
+    <string name="ext_sidebar_tool_screenshot">截屏</string>
+    <string name="ext_sidebar_tool_record">录屏</string>
+    <string name="ext_sidebar_tool_lock">锁屏</string>
+    <string name="ext_sidebar_edit">编辑</string>
+    <string name="ext_sidebar_empty">点击下方编辑添加常用应用</string>
+    <string name="ext_freeform_hun_hint">松手用小窗打开</string>
+</resources>

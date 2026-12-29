@@ -3846,6 +3846,12 @@ class DesktopTasksController(
             logV("skipping handleRequest reason=triggerTask is null")
             return null
         }
+        // 内屏启用自研小窗时，跳过桌面模式接管，避免干扰外接显示器以外的内屏自由窗口
+        if (triggerTask.displayId == DEFAULT_DISPLAY &&
+            com.android.wm.shell.ext.freeform.ExtFreeformConfig.isEnabled()
+        ) {
+            return null
+        }
         val windowingLayerChange = request.windowingLayerChange
         val recentsAnimationRunning =
             RecentsTransitionStateListener.isAnimating(recentsTransitionState)
