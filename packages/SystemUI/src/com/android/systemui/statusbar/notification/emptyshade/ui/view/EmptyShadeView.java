@@ -108,11 +108,15 @@ public class EmptyShadeView extends StackScrollerDecorView implements Launchable
             mEmptyText.setTextColor(subColor);
             mEmptyFooterText.setTextColor(color);
             mEmptyFooterText.setCompoundDrawableTintList(ColorStateList.valueOf(color));
+            com.android.systemui.ext.notification.NotificationFooterStyle.styleEmptyFooter(
+                    mEmptyFooterText);
             return;
         }
         mEmptyText.setTextColor(onSurfaceVariant);
         mEmptyFooterText.setTextColor(onSurface);
         mEmptyFooterText.setCompoundDrawableTintList(ColorStateList.valueOf(onSurface));
+        com.android.systemui.ext.notification.NotificationFooterStyle.styleEmptyFooter(
+                mEmptyFooterText);
     }
 
     /** Set the string for the main text shown by the view. */

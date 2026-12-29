@@ -83,18 +83,60 @@ object NotificationStyle {
     /** 次要文字色。 */
     @JvmStatic fun secondaryTextColor(context: Context): Int = colors(context).textSecondary.toArgb()
 
+    /** 固定蓝色主色。 */
+    @JvmStatic fun accentColor(context: Context): Int = colors(context).accent.toArgb()
+
+    /** 半透明卡片内部按钮和进度条底色。 */
+    @JvmStatic fun glassFillColor(context: Context): Int = colors(context).glassFill.toArgb()
+
+    /** 浅填充按下态（胶囊按钮波纹）。 */
+    @JvmStatic fun fillPressedColor(context: Context): Int = colors(context).fillPressed.toArgb()
+
+    /** 卡片极细描边颜色：浅色淡灰边、深色淡白边，增强与模糊壁纸的边界感。 */
+    @JvmStatic
+    fun cardStrokeColor(context: Context): Int =
+        if (isNight(context)) DARK_CARD_STROKE else LIGHT_CARD_STROKE
+
+    /** 卡片极细描边宽度（0.75dp，至少 1px）。 */
+    @JvmStatic
+    fun cardStrokeWidthPx(context: Context): Int =
+        kotlin.math.ceil(0.75f * context.resources.displayMetrics.density).toInt().coerceAtLeast(1)
+
+    /** 横幅通知独立大圆角（28dp）。 */
+    @JvmStatic
+    fun headsUpCornerRadiusPx(context: Context): Float =
+        28f * context.resources.displayMetrics.density
+
+    /** 横幅通知悬浮高度（12dp）。 */
+    @JvmStatic
+    fun headsUpElevationPx(context: Context): Float =
+        12f * context.resources.displayMetrics.density
+
+    /** 通知卡片与横幅柔和投影颜色。 */
+    @JvmStatic
+    fun shadowColor(context: Context): Int =
+        if (isNight(context)) DARK_SHADOW else LIGHT_SHADOW
+
     /** 面板的底色。系统停用模糊时提高不透明度，保证文字清楚。 */
+    @JvmStatic
     fun panelColor(context: Context, blurSupported: Boolean): Int {
         val color: Color = colors(context).panel
         return (if (blurSupported) color else color.copy(alpha = NO_BLUR_ALPHA)).toArgb()
     }
 
-    private fun colors(context: Context): ExtColors {
+    internal fun colors(context: Context): ExtColors =
+        if (isNight(context)) ExtColors.Dark else ExtColors.Light
+
+    internal fun isNight(context: Context): Boolean {
         val night = context.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK
-        return if (night == Configuration.UI_MODE_NIGHT_YES) ExtColors.Dark else ExtColors.Light
+        return night == Configuration.UI_MODE_NIGHT_YES
     }
 
     private const val NO_BLUR_ALPHA = 0.92f
+    private const val LIGHT_CARD_STROKE = 0x1015171B
+    private const val DARK_CARD_STROKE = 0x1AFFFFFF
+    private const val LIGHT_SHADOW = 0x380A0C12
+    private const val DARK_SHADOW = 0x8C000000.toInt()
 }
 
 /**

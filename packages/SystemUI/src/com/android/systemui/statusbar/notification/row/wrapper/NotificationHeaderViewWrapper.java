@@ -224,6 +224,8 @@ public class NotificationHeaderViewWrapper extends NotificationViewWrapper imple
                 mTransformationHelper.resetTransformedView(view);
             }
         }
+        com.android.systemui.ext.notification.NotificationContentStyle.applyHeader(
+                row, mExpandButton);
     }
 
     /**

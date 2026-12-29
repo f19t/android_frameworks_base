@@ -398,6 +398,17 @@ public class NotificationBackgroundView extends View implements Dumpable,
             baseLayer.mutate().setTintMode(PorterDuff.Mode.SRC_ATOP);
             baseLayer.setTint(tintColor);
         }
+        if (baseLayer instanceof GradientDrawable gd) {
+            if (com.android.systemui.ext.notification.NotificationStyle.getEnabled()) {
+                gd.setStroke(
+                        com.android.systemui.ext.notification.NotificationStyle.cardStrokeWidthPx(
+                                getContext()),
+                        com.android.systemui.ext.notification.NotificationStyle.cardStrokeColor(
+                                getContext()));
+            } else {
+                gd.setStroke(0, android.graphics.Color.TRANSPARENT);
+            }
+        }
         if (mBackgroundBlurDrawable != null) {
             mBackgroundBlurDrawable.setColor(tintColor);
         }

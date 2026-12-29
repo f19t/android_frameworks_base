@@ -155,6 +155,8 @@ public class StackScrollAlgorithm {
         updateSpeedBumpState(algorithmState, speedBumpIndex);
         updateShelfState(algorithmState, ambientState);
         updateAlphaState(algorithmState, ambientState);
+        com.android.systemui.ext.notification.NotificationMotionStyle.applyPullDownStagger(
+                algorithmState.visibleChildren, ambientState, mHostView.getContext());
         getNotificationChildrenStates(algorithmState);
     }
 
@@ -500,6 +502,8 @@ public class StackScrollAlgorithm {
                 notGoneIndex = updateNotGoneIndex(notGoneIndex, v);
             }
         }
+        com.android.systemui.ext.notification.SilentSectionCollapse.processVisibleChildren(
+                mHostView, state.visibleChildren, ambientState);
 
         // Save the index of first view in shelf from when shade is fully
         // expanded. Consider updating these states in updateContentView instead so that we don't
@@ -1374,6 +1378,16 @@ public class StackScrollAlgorithm {
 
         childViewState.setZTranslation(childViewState.getZTranslation()
                 + (1.0f - child.getHeaderVisibleAmount()) * mPinnedZTranslationExtra);
+        if (com.android.systemui.ext.notification.NotificationStyle.getEnabled()
+                && child instanceof ExpandableNotificationRow
+                && (child.isPinned() || child.isHeadsUpAnimatingAway())) {
+            float minZ = baseZ
+                    + com.android.systemui.ext.notification.NotificationStyle
+                            .headsUpElevationPx(mHostView.getContext());
+            if (childViewState.getZTranslation() < minZ) {
+                childViewState.setZTranslation(minZ);
+            }
+        }
         return childrenOnTop;
     }
 

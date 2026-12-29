@@ -5526,6 +5526,12 @@ public class NotificationStackScrollLayout
         }
     }
 
+    /** 静音通知折叠卡片点击切换时触发列表动画与重新排版。 */
+    public void onExtSilentCollapseChanged() {
+        requestAnimateEverything();
+        requestChildrenUpdate();
+    }
+
     public boolean isBelowLastNotification(float touchX, float touchY) {
         SceneContainerFlag.assertInLegacyMode();
         int childCount = getChildCount();

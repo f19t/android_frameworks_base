@@ -33,7 +33,6 @@ object ShadeColors {
      */
     @JvmStatic
     fun shadePanel(context: Context, blurSupported: Boolean, withScrim: Boolean): Int {
-        if (NotificationStyle.enabled) return NotificationStyle.panelColor(context, blurSupported)
         return if (blurSupported) {
             if (withScrim) {
                 ColorUtils.compositeColors(

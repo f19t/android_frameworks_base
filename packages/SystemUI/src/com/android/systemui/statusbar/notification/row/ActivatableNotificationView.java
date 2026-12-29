@@ -165,6 +165,12 @@ public abstract class ActivatableNotificationView extends ExpandableOutlineView 
         if (NotificationStyle.getEnabled()) {
             mNormalColor = NotificationStyle.cardColor(getContext());
             mOpaqueColor = NotificationStyle.opaqueCardColor(getContext());
+            int shadow = NotificationStyle.shadowColor(getContext());
+            setOutlineAmbientShadowColor(shadow);
+            setOutlineSpotShadowColor(shadow);
+        } else {
+            setOutlineAmbientShadowColor(android.graphics.Color.BLACK);
+            setOutlineSpotShadowColor(android.graphics.Color.BLACK);
         }
         mTintedRippleColor = mContext.getColor(
                 R.color.notification_ripple_tinted_color);
@@ -773,7 +779,7 @@ public abstract class ActivatableNotificationView extends ExpandableOutlineView 
         if (withTint && mBgTint != NO_COLOR) {
             return mBgTint;
         } else {
-            if (Flags.notificationRowTransparency()) {
+            if (Flags.notificationRowTransparency() || NotificationStyle.getEnabled()) {
                 return usesTransparentBackground() ? mNormalColor : mOpaqueColor;
             } else {
                 return mNormalColor;
