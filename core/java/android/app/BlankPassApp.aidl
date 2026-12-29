@@ -38,12 +38,14 @@ parcelable BlankPassApp {
     const int ITEM_MICROPHONE = 512;
     /** 步数和心率。 */
     const int ITEM_BODY = 1024;
+    /** 相机（打开后输出黑画面，配合 frameworks/av）。 */
+    const int ITEM_CAMERA = 2048;
 
     /** 不需要权限就能读的项目，每个应用都有。关闭空白后立即恢复真实。 */
     const int ITEMS_WITHOUT_PERMISSION = 32 + 128 + 256;
 
     /** ITEM_* 的数量，readCounts 下标为 Integer.numberOfTrailingZeros(itemFlag)。 */
-    const int ITEM_COUNT = 11;
+    const int ITEM_COUNT = 12;
 
     String packageName;
     int userId;

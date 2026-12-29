@@ -1021,6 +1021,11 @@ public final class SensorPrivacyService extends SystemService {
             }
             enforceObserveSensorPrivacyPermission();
 
+            if (com.android.server.appop.BlankPassController.isCameraBlankPackage(
+                    packageName, mCurrentUser)) {
+                return true;
+            }
+
             int state =  mSensorPrivacyStateController.getState(TOGGLE_TYPE_SOFTWARE, mCurrentUser,
                     CAMERA).getState();
             if (state == ENABLED) {

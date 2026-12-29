@@ -238,6 +238,13 @@ public final class BlankPassController extends IBlankPassManager.Stub {
                             android.Manifest.permission.BODY_SENSORS_BACKGROUND,
                             "android.permission.health.READ_HEALTH_DATA_IN_BACKGROUND",
                     }),
+            new Item(BlankPassApp.ITEM_CAMERA,
+                    new int[] {
+                            AppOpsManager.OP_CAMERA,
+                            AppOpsManager.OP_CAMERA_SANDBOXED,
+                    },
+                    new String[] {android.Manifest.permission.CAMERA},
+                    new String[] {}),
     };
 
     private static final int ALL_ITEMS;
@@ -284,6 +291,7 @@ public final class BlankPassController extends IBlankPassManager.Stub {
     private static volatile BlankPassController sInstance;
     /** uid 到正在给空白的项目，每次改动都整份替换。 */
     private static volatile SparseIntArray sBlank = new SparseIntArray(0);
+    private static volatile Set<String> sCameraBlankPackages = Set.of();
     /** 无锁读取计数：uid -> 长度 ITEM_COUNT 的计数数组。 */
     private static final ConcurrentHashMap<Integer, AtomicIntegerArray> sUidCounts =
             new ConcurrentHashMap<>();
@@ -651,19 +659,60 @@ public final class BlankPassController extends IBlankPassManager.Stub {
         }
     }
 
-    /** 只允许系统和用平台密钥签名的应用调用，返回调用者所属的主用户。 */
+    /** 供 SensorPrivacyService 无锁查询：指定用户的包是否启用了相机黑画面。 */
+    public static boolean isCameraBlankPackage(@Nullable String packageName, int userId) {
+        if (packageName == null || packageName.isEmpty()) {
+            return false;
+        }
+        final Set<String> set = sCameraBlankPackages;
+        if (set.isEmpty()) {
+            return false;
+        }
+        return set.contains(userId + ":" + packageName);
+    }
+
+    /** 只允许系统、平台签名应用和持有授权权限的 PermissionController 调用，返回调用者所属的主用户。 */
     private int enforceCallerAndGetOwner() {
         final int uid = Binder.getCallingUid();
+        final boolean hasGrantPerm = mContext.checkCallingPermission(
+                android.Manifest.permission.GRANT_RUNTIME_PERMISSIONS)
+                == PackageManager.PERMISSION_GRANTED;
         final long identity = Binder.clearCallingIdentity();
         try {
-            if (uid != Process.SYSTEM_UID && mContext.getPackageManager().checkSignatures(uid,
-                    Process.SYSTEM_UID) != PackageManager.SIGNATURE_MATCH) {
+            if (!isAuthorizedCaller(uid, hasGrantPerm)) {
                 throw new SecurityException("uid " + uid + " cannot manage blank pass");
             }
             return mUserManager.getProfileParentId(UserHandle.getUserId(uid));
         } finally {
             Binder.restoreCallingIdentity(identity);
         }
+    }
+
+    private boolean isAuthorizedCaller(int uid, boolean hasGrantPerm) {
+        if (uid == Process.SYSTEM_UID) {
+            return true;
+        }
+        final PackageManager pm = mContext.getPackageManager();
+        if (pm.checkSignatures(uid, Process.SYSTEM_UID) == PackageManager.SIGNATURE_MATCH) {
+            return true;
+        }
+        if (!hasGrantPerm) {
+            return false;
+        }
+        final String pcPkg = pm.getPermissionControllerPackageName();
+        if (pcPkg == null) {
+            return false;
+        }
+        final String[] pkgs = pm.getPackagesForUid(uid);
+        if (pkgs == null) {
+            return false;
+        }
+        for (String p : pkgs) {
+            if (pcPkg.equals(p)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private void enforceProfile(int owner, int userId) {
@@ -1004,10 +1053,15 @@ public final class BlankPassController extends IBlankPassManager.Stub {
     @GuardedBy("mLock")
     private void publishLocked() {
         final SparseIntArray blank = new SparseIntArray();
+        final Set<String> cameraBlank = new ArraySet<>();
         for (int i = 0; i < mStates.size(); i++) {
             final UserState state = mStates.valueAt(i);
             for (int j = 0; j < state.items.size(); j++) {
                 final AppKey key = state.items.keyAt(j);
+                final int itemFlags = state.items.valueAt(j);
+                if (state.active && (itemFlags & BlankPassApp.ITEM_CAMERA) != 0) {
+                    cameraBlank.add(key.userId + ":" + key.packageName);
+                }
                 final int uid = getUid(key);
                 if (uid >= 0) {
                     final int normUid = normalizeUid(uid);
@@ -1031,6 +1085,7 @@ public final class BlankPassController extends IBlankPassManager.Stub {
         }
         final SparseIntArray old = sBlank;
         sBlank = blank;
+        sCameraBlankPackages = cameraBlank.isEmpty() ? Set.of() : cameraBlank;
         if (sInstance == null) {
             // 正在开机，还没有应用需要通知。
             return;
