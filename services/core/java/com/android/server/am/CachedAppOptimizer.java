@@ -1367,7 +1367,7 @@ public class CachedAppOptimizer {
     }
 
     @GuardedBy({"mAm", "mProcLock"})
-    private void freezeAppAsyncLSP(ProcessRecord app, @UptimeMillisLong long delayMillis) {
+    void freezeAppAsyncLSP(ProcessRecord app, @UptimeMillisLong long delayMillis) {
         freezeAppAsyncInternalLSP(app, delayMillis, false /* force */);
     }
 

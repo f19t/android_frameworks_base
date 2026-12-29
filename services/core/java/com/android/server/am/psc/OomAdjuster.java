@@ -2677,6 +2677,13 @@ public abstract class OomAdjuster {
      * {@link #getCpuCapabilitiesFromClient}).
      */
     public static boolean getFreezePolicy(ProcessRecordInternal proc) {
+        final int extPolicy = com.android.server.am.TombstoneController.evaluateFreezePolicy(proc);
+        if (extPolicy == com.android.server.am.TombstoneController.POLICY_NEVER_FREEZE) {
+            return false;
+        }
+        if (extPolicy == com.android.server.am.TombstoneController.POLICY_FORCE_FREEZE) {
+            return true;
+        }
         if ((proc.getCurCapability() & ALL_CPU_TIME_CAPABILITIES) != 0) {
             return false;
         }

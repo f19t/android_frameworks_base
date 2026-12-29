@@ -35,6 +35,7 @@ import android.app.IProcessObserver;
 import android.app.IServiceConnection;
 import android.app.IStopUserCallback;
 import android.app.ITaskStackListener;
+import android.app.ITombstoneManager;
 import android.app.IUiAutomationConnection;
 import android.app.IUidFrozenStateChangedCallback;
 import android.app.IUidObserver;
@@ -1066,4 +1067,10 @@ interface IActivityManager {
      * Unregisters the listener previously registered for ANR warning.
      */
     void unregisterAnrWarningListener(in IAnrWarningCallback callback);
+
+    /**
+     * Returns the per-app tombstone freeze & chained launch manager.
+     * @hide
+     */
+    @nullable ITombstoneManager getTombstoneManager();
 }
