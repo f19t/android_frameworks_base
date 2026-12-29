@@ -20,9 +20,11 @@ import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.animateIntAsState
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
@@ -101,6 +103,7 @@ class IslandUiState {
  * @param onSettled 动画停下时回调，参数为是否仍在屏幕上、是否展开。
  * @param onPillBounds 收起时可点区域的范围，用于状态栏让位和窗口的触摸区域。
  */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun Island(
     state: IslandUiState,
@@ -238,15 +241,36 @@ fun Island(
                                 IslandColors.Outline,
                                 RoundedCornerShape(IslandDimens.CardRadius),
                             )
-                            .clickable(
-                                remember { MutableInteractionSource() },
+                            .combinedClickable(
+                                interactionSource = remember { MutableInteractionSource() },
                                 indication = null,
-                                enabled = state.expanded && item.onOpen != null,
-                            ) {
-                                ExtHaptics.click(view)
-                                item.onOpen?.invoke()
-                                onExpandedChange(false)
-                            }
+                                enabled =
+                                    state.expanded &&
+                                        (item.onOpen != null ||
+                                            (item.onOpenFreeform != null &&
+                                                com.android.wm.shell.ext.freeform
+                                                    .ExtFreeformBridge.isEnabled())),
+                                onClick = {
+                                    if (item.onOpen != null) {
+                                        ExtHaptics.click(view)
+                                        item.onOpen.invoke()
+                                        onExpandedChange(false)
+                                    }
+                                },
+                                onLongClick =
+                                    if (item.onOpenFreeform != null &&
+                                        com.android.wm.shell.ext.freeform.ExtFreeformBridge
+                                            .isEnabled()
+                                    ) {
+                                        {
+                                            ExtHaptics.longPress(view)
+                                            item.onOpenFreeform.invoke()
+                                            onExpandedChange(false)
+                                        }
+                                    } else {
+                                        null
+                                    },
+                            )
                     ) {
                         if (expand.value > 0f || wantExpanded) CardContent(item, running = wantExpanded)
                     }

@@ -328,6 +328,7 @@ import javax.inject.Named;
         PerDisplayRepositoriesModule.class,
         com.android.systemui.ext.notification.ExtNotificationStyleModule.class,
         com.android.systemui.ext.statusbar.ExtStatusBarDuoModule.class,
+        com.android.systemui.ext.sidebar.ExtSidebarModule.class,
         InputDeviceModule.class,
 },
         subcomponents = {

@@ -1,0 +1,521 @@
+/*
+ * Copyright (C) 2026 f19t
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *      http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
+package com.android.wm.shell.ext.freeform
+
+import android.annotation.SuppressLint
+import android.content.Context
+import android.content.res.Configuration
+import android.graphics.Canvas
+import android.graphics.Paint
+import android.graphics.PixelFormat
+import android.graphics.RectF
+import android.graphics.drawable.GradientDrawable
+import android.os.Handler
+import android.os.Looper
+import android.view.Gravity
+import android.view.HapticFeedbackConstants
+import android.view.MotionEvent
+import android.view.SurfaceControl
+import android.view.VelocityTracker
+import android.view.View
+import android.view.ViewConfiguration
+import android.view.WindowManager
+import android.widget.FrameLayout
+import android.widget.LinearLayout
+import android.widget.TextView
+import kotlin.math.abs
+
+/**
+ * 物理 1:1 尺寸的小窗外框装饰层（使用 WindowManager 顶层浮层承载，确保父层级正确显示与触摸命中）：
+ * - 顶区 24dp（居中 44×4 横条）：拖动、上方两角进迷你、左右边贴边、点按弹 4 项操作条（全屏/分屏/迷你/关闭）
+ * - 底区 22dp（居中 72×4 横条）：下滑全屏、上滑关闭
+ * - 左下/右下 40×40dp 弧线缩放热区：75%–130% 等比缩放
+ */
+class ExtFreeformDecoration(
+    private val context: Context,
+    private val state: ExtFreeformTaskState,
+    private val callbacks: Callbacks,
+) {
+    interface Callbacks {
+        fun onMoveStart(state: ExtFreeformTaskState)
+        fun onMove(state: ExtFreeformTaskState, x: Float, y: Float)
+        fun onMoveEnd(state: ExtFreeformTaskState, rawX: Float, rawY: Float, vx: Float, vy: Float)
+        fun onScale(state: ExtFreeformTaskState, anchorRight: Boolean, deltaPx: Float)
+        fun onScaleEnd(state: ExtFreeformTaskState)
+        fun onBottomDragEnd(state: ExtFreeformTaskState, dyPx: Float, vyDpPerSec: Float)
+        fun onRequestFullscreen(state: ExtFreeformTaskState)
+        fun onRequestSplit(state: ExtFreeformTaskState)
+        fun onRequestMini(state: ExtFreeformTaskState)
+        fun onRequestClose(state: ExtFreeformTaskState)
+    }
+
+    private val windowManager = context.getSystemService(WindowManager::class.java)
+    private val mainHandler = Handler(Looper.getMainLooper())
+    private val touchSlop = ViewConfiguration.get(context).scaledTouchSlop
+    private val isDark: Boolean
+        get() =
+            (context.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) ==
+                Configuration.UI_MODE_NIGHT_YES
+
+    private var topBarView: View? = null
+    private var topLp: WindowManager.LayoutParams? = null
+    private var bottomBarView: View? = null
+    private var bottomLp: WindowManager.LayoutParams? = null
+    private var actionBarView: View? = null
+    private var actionBarLp: WindowManager.LayoutParams? = null
+    private var actionBarVisible = false
+
+    private fun runOnMain(action: () -> Unit) {
+        if (Looper.myLooper() == Looper.getMainLooper()) {
+            action()
+        } else {
+            mainHandler.post(action)
+        }
+    }
+
+    @SuppressLint("ClickableViewAccessibility")
+    fun attachOrUpdate(@Suppress("UNUSED_PARAMETER") t: SurfaceControl.Transaction) {
+        runOnMain {
+            if (state.mode != ExtFreeformMode.FREEFORM) {
+                hideInternal()
+                return@runOnMain
+            }
+            val wm = windowManager ?: return@runOnMain
+            val w = state.visualWidth.toInt().coerceAtLeast(1)
+            val h = state.visualHeight.toInt().coerceAtLeast(1)
+            val topH = ExtFreeformConfig.dpPx(context, ExtFreeformConfig.TOP_HANDLE_AREA_HEIGHT_DP)
+            val bottomH =
+                ExtFreeformConfig.dpPx(context, ExtFreeformConfig.BOTTOM_HANDLE_AREA_HEIGHT_DP)
+            val cornerSize = ExtFreeformConfig.dpPx(context, ExtFreeformConfig.CORNER_TOUCH_SIZE_DP)
+            val bottomHostH = maxOf(bottomH, cornerSize)
+
+            val curTopLp =
+                topLp ?: createLp(w, topH, "ExtFreeformTop#${state.taskId}").also { topLp = it }
+            curTopLp.width = w
+            curTopLp.height = topH
+            curTopLp.x = state.x.toInt()
+            curTopLp.y = (state.y - topH).toInt()
+            val curTopView = topBarView
+            if (curTopView == null) {
+                val created = buildTopBarView()
+                try {
+                    wm.addView(created, curTopLp)
+                    topBarView = created
+                } catch (_: Exception) {
+                }
+            } else {
+                try {
+                    wm.updateViewLayout(curTopView, curTopLp)
+                } catch (_: Exception) {
+                }
+            }
+
+            val curBottomLp =
+                bottomLp
+                    ?: createLp(w, bottomHostH, "ExtFreeformBottom#${state.taskId}").also {
+                        bottomLp = it
+                    }
+            curBottomLp.width = w
+            curBottomLp.height = bottomHostH
+            curBottomLp.x = state.x.toInt()
+            curBottomLp.y = (state.y + h - (bottomHostH - bottomH)).toInt()
+            val curBottomView = bottomBarView
+            if (curBottomView == null) {
+                val created = buildBottomBarView()
+                try {
+                    wm.addView(created, curBottomLp)
+                    bottomBarView = created
+                } catch (_: Exception) {
+                }
+            } else {
+                try {
+                    wm.updateViewLayout(curBottomView, curBottomLp)
+                } catch (_: Exception) {
+                }
+            }
+
+            if (actionBarVisible) {
+                updateActionBarPosition(wm)
+            }
+        }
+    }
+
+    fun hide(@Suppress("UNUSED_PARAMETER") t: SurfaceControl.Transaction) {
+        runOnMain { hideInternal() }
+    }
+
+    private fun hideInternal() {
+        removeViewSafe(topBarView)
+        topBarView = null
+        removeViewSafe(bottomBarView)
+        bottomBarView = null
+        hideActionBarInternal()
+    }
+
+    fun release() {
+        runOnMain { hideInternal() }
+    }
+
+    private fun removeViewSafe(view: View?) {
+        if (view == null) return
+        try {
+            windowManager?.removeViewImmediate(view)
+        } catch (_: Exception) {
+        }
+    }
+
+    private fun createLp(width: Int, height: Int, title: String): WindowManager.LayoutParams =
+        WindowManager.LayoutParams(
+            width,
+            height,
+            WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
+                WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
+                WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS or
+                WindowManager.LayoutParams.FLAG_HARDWARE_ACCELERATED,
+            PixelFormat.TRANSLUCENT,
+        ).apply {
+            gravity = Gravity.TOP or Gravity.START
+            this.title = title
+        }
+
+    private fun resolveAppBackground(): Int {
+        val color = state.taskInfo.taskDescription?.backgroundColor ?: 0
+        if (color != 0) return color or 0xFF000000.toInt()
+        return if (isDark) ExtFreeformConfig.COLOR_SHEET_DARK else ExtFreeformConfig.COLOR_SHEET_LIGHT
+    }
+
+    private fun handleColor(): Int =
+        if (isDark) ExtFreeformConfig.COLOR_HANDLE_DARK else ExtFreeformConfig.COLOR_HANDLE_LIGHT
+
+    private fun outlineColor(): Int =
+        if (isDark) ExtFreeformConfig.COLOR_OUTLINE_DARK else ExtFreeformConfig.COLOR_OUTLINE_LIGHT
+
+    @SuppressLint("ClickableViewAccessibility")
+    private fun buildTopBarView(): View {
+        val radius = ExtFreeformConfig.dp(context, ExtFreeformConfig.WINDOW_CORNER_RADIUS_DP)
+        val stroke = ExtFreeformConfig.dpPx(context, ExtFreeformConfig.STROKE_WIDTH_DP).coerceAtLeast(1)
+        val root = FrameLayout(context).apply {
+            background = GradientDrawable().apply {
+                setColor(resolveAppBackground())
+                cornerRadii = floatArrayOf(radius, radius, radius, radius, 0f, 0f, 0f, 0f)
+                setStroke(stroke, outlineColor())
+            }
+        }
+        val pill = View(context).apply {
+            background = GradientDrawable().apply {
+                setColor(handleColor())
+                cornerRadius = ExtFreeformConfig.dp(context, ExtFreeformConfig.TOP_PILL_HEIGHT_DP) / 2f
+            }
+        }
+        val pillW = ExtFreeformConfig.dpPx(context, ExtFreeformConfig.TOP_PILL_WIDTH_DP)
+        val pillH = ExtFreeformConfig.dpPx(context, ExtFreeformConfig.TOP_PILL_HEIGHT_DP)
+        root.addView(pill, FrameLayout.LayoutParams(pillW, pillH, Gravity.CENTER))
+
+        var downRawX = 0f
+        var downRawY = 0f
+        var startX = 0f
+        var startY = 0f
+        var dragging = false
+        var tracker: VelocityTracker? = null
+
+        root.setOnTouchListener { view, event ->
+            when (event.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    downRawX = event.rawX
+                    downRawY = event.rawY
+                    startX = state.x
+                    startY = state.y
+                    dragging = false
+                    tracker?.recycle()
+                    tracker = VelocityTracker.obtain().also { it.addMovement(event) }
+                    callbacks.onMoveStart(state)
+                    true
+                }
+                MotionEvent.ACTION_MOVE -> {
+                    tracker?.addMovement(event)
+                    val dx = event.rawX - downRawX
+                    val dy = event.rawY - downRawY
+                    if (!dragging && (abs(dx) > touchSlop || abs(dy) > touchSlop)) {
+                        dragging = true
+                        hideActionBar()
+                    }
+                    if (dragging) {
+                        callbacks.onMove(state, startX + dx, startY + dy)
+                    }
+                    true
+                }
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                    tracker?.addMovement(event)
+                    tracker?.computeCurrentVelocity(1000)
+                    val vx = tracker?.xVelocity ?: 0f
+                    val vy = tracker?.yVelocity ?: 0f
+                    tracker?.recycle()
+                    tracker = null
+                    if (dragging) {
+                        callbacks.onMoveEnd(state, event.rawX, event.rawY, vx, vy)
+                    } else if (event.actionMasked == MotionEvent.ACTION_UP) {
+                        view.performHapticFeedback(HapticFeedbackConstants.CONTEXT_CLICK)
+                        toggleActionBar()
+                    }
+                    true
+                }
+                else -> false
+            }
+        }
+        return root
+    }
+
+    @SuppressLint("ClickableViewAccessibility")
+    private fun buildBottomBarView(): View {
+        val bottomH =
+            ExtFreeformConfig.dpPx(context, ExtFreeformConfig.BOTTOM_HANDLE_AREA_HEIGHT_DP)
+        val cornerSize = ExtFreeformConfig.dpPx(context, ExtFreeformConfig.CORNER_TOUCH_SIZE_DP)
+        val radius = ExtFreeformConfig.dp(context, ExtFreeformConfig.WINDOW_CORNER_RADIUS_DP)
+        val stroke = ExtFreeformConfig.dpPx(context, ExtFreeformConfig.STROKE_WIDTH_DP).coerceAtLeast(1)
+
+        val container = FrameLayout(context)
+        val bar = FrameLayout(context).apply {
+            background = GradientDrawable().apply {
+                setColor(resolveAppBackground())
+                cornerRadii = floatArrayOf(0f, 0f, 0f, 0f, radius, radius, radius, radius)
+                setStroke(stroke, outlineColor())
+            }
+        }
+        val pillW = ExtFreeformConfig.dpPx(context, ExtFreeformConfig.BOTTOM_PILL_WIDTH_DP)
+        val pillH = ExtFreeformConfig.dpPx(context, ExtFreeformConfig.BOTTOM_PILL_HEIGHT_DP)
+        val pill = View(context).apply {
+            background = GradientDrawable().apply {
+                setColor(handleColor())
+                cornerRadius = pillH / 2f
+            }
+        }
+        bar.addView(pill, FrameLayout.LayoutParams(pillW, pillH, Gravity.CENTER))
+        container.addView(
+            bar,
+            FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                bottomH,
+                Gravity.BOTTOM,
+            ),
+        )
+
+        var downY = 0f
+        var tracker: VelocityTracker? = null
+        bar.setOnTouchListener { _, event ->
+            when (event.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    downY = event.rawY
+                    tracker?.recycle()
+                    tracker = VelocityTracker.obtain().also { it.addMovement(event) }
+                    true
+                }
+                MotionEvent.ACTION_MOVE -> {
+                    tracker?.addMovement(event)
+                    true
+                }
+                MotionEvent.ACTION_UP -> {
+                    tracker?.addMovement(event)
+                    tracker?.computeCurrentVelocity(1000)
+                    val vyPx = tracker?.yVelocity ?: 0f
+                    tracker?.recycle()
+                    tracker = null
+                    val density = context.resources.displayMetrics.density
+                    callbacks.onBottomDragEnd(state, event.rawY - downY, vyPx / density)
+                    true
+                }
+                MotionEvent.ACTION_CANCEL -> {
+                    tracker?.recycle()
+                    tracker = null
+                    true
+                }
+                else -> false
+            }
+        }
+
+        container.addView(
+            buildCornerView(isLeft = true),
+            FrameLayout.LayoutParams(cornerSize, cornerSize, Gravity.BOTTOM or Gravity.START),
+        )
+        container.addView(
+            buildCornerView(isLeft = false),
+            FrameLayout.LayoutParams(cornerSize, cornerSize, Gravity.BOTTOM or Gravity.END),
+        )
+        return container
+    }
+
+    @SuppressLint("ClickableViewAccessibility")
+    private fun buildCornerView(isLeft: Boolean): View {
+        val arcPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+            strokeWidth = ExtFreeformConfig.dp(context, 2.5f)
+            strokeCap = Paint.Cap.ROUND
+            color = handleColor()
+        }
+        val view = object : View(context) {
+            override fun onDraw(canvas: Canvas) {
+                super.onDraw(canvas)
+                val pad = ExtFreeformConfig.dp(context, 6f)
+                val size = ExtFreeformConfig.dp(context, 18f)
+                val rect = if (isLeft) {
+                    RectF(pad, height - pad - size, pad + size, height - pad)
+                } else {
+                    RectF(width - pad - size, height - pad - size, width - pad, height - pad)
+                }
+                canvas.drawArc(rect, if (isLeft) 90f else 0f, 90f, false, arcPaint)
+            }
+        }
+        var lastRawX = 0f
+        view.setOnTouchListener { _, event ->
+            when (event.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    lastRawX = event.rawX
+                    hideActionBar()
+                    view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                    true
+                }
+                MotionEvent.ACTION_MOVE -> {
+                    val delta = event.rawX - lastRawX
+                    lastRawX = event.rawX
+                    callbacks.onScale(state, anchorRight = isLeft, deltaPx = delta)
+                    true
+                }
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                    callbacks.onScaleEnd(state)
+                    true
+                }
+                else -> false
+            }
+        }
+        return view
+    }
+
+    private fun toggleActionBar() {
+        val wm = windowManager ?: return
+        actionBarVisible = !actionBarVisible
+        if (actionBarVisible) {
+            showActionBar(wm)
+        } else {
+            hideActionBarInternal()
+        }
+    }
+
+    private fun hideActionBar() {
+        runOnMain { hideActionBarInternal() }
+    }
+
+    private fun hideActionBarInternal() {
+        actionBarVisible = false
+        removeViewSafe(actionBarView)
+        actionBarView = null
+    }
+
+    private fun showActionBar(wm: WindowManager) {
+        removeViewSafe(actionBarView)
+        val sideMargin =
+            ExtFreeformConfig.dpPx(context, ExtFreeformConfig.ACTION_BAR_SIDE_MARGIN_DP)
+        val width = (state.visualWidth.toInt() - sideMargin * 2).coerceAtLeast(
+            ExtFreeformConfig.dpPx(context, 224f),
+        )
+        val height = ExtFreeformConfig.dpPx(context, 62f)
+        val bar = buildActionBarView()
+        val lp =
+            createLp(width, height, "ExtFreeformActionBar#${state.taskId}").apply {
+                x = (state.x + sideMargin).toInt()
+                y = (state.y + ExtFreeformConfig.dp(context, ExtFreeformConfig.ACTION_BAR_TOP_OFFSET_DP)).toInt()
+            }
+        actionBarLp = lp
+        try {
+            wm.addView(bar, lp)
+            actionBarView = bar
+        } catch (_: Exception) {
+            actionBarView = null
+            actionBarVisible = false
+        }
+    }
+
+    private fun updateActionBarPosition(wm: WindowManager) {
+        val bar = actionBarView ?: return
+        val lp = actionBarLp ?: return
+        val sideMargin =
+            ExtFreeformConfig.dpPx(context, ExtFreeformConfig.ACTION_BAR_SIDE_MARGIN_DP)
+        lp.width = (state.visualWidth.toInt() - sideMargin * 2).coerceAtLeast(
+            ExtFreeformConfig.dpPx(context, 224f),
+        )
+        lp.x = (state.x + sideMargin).toInt()
+        lp.y = (state.y + ExtFreeformConfig.dp(context, ExtFreeformConfig.ACTION_BAR_TOP_OFFSET_DP)).toInt()
+        try {
+            wm.updateViewLayout(bar, lp)
+        } catch (_: Exception) {
+        }
+    }
+
+    private fun buildActionBarView(): View {
+        val sheetBg =
+            if (isDark) ExtFreeformConfig.COLOR_SHEET_DARK else ExtFreeformConfig.COLOR_SHEET_LIGHT
+        val textColor =
+            if (isDark) ExtFreeformConfig.COLOR_TEXT_DARK else ExtFreeformConfig.COLOR_TEXT_LIGHT
+        val dangerColor =
+            if (isDark) ExtFreeformConfig.COLOR_DANGER_DARK else ExtFreeformConfig.COLOR_DANGER_LIGHT
+
+        val bar = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER
+            val padV = ExtFreeformConfig.dpPx(context, 8f)
+            val padH = ExtFreeformConfig.dpPx(context, 4f)
+            setPadding(padH, padV, padH, padV)
+            background = GradientDrawable().apply {
+                setColor(sheetBg)
+                cornerRadius = ExtFreeformConfig.dp(context, ExtFreeformConfig.WINDOW_CORNER_RADIUS_DP)
+                setStroke(
+                    ExtFreeformConfig.dpPx(context, ExtFreeformConfig.STROKE_WIDTH_DP).coerceAtLeast(1),
+                    outlineColor(),
+                )
+            }
+            elevation = ExtFreeformConfig.dp(context, 12f)
+        }
+
+        fun addItem(label: String, color: Int, action: () -> Unit) {
+            val tv = TextView(context).apply {
+                text = label
+                textSize = 12f
+                setTextColor(color)
+                gravity = Gravity.CENTER
+                minWidth = ExtFreeformConfig.dpPx(context, 56f)
+                setPadding(
+                    0,
+                    ExtFreeformConfig.dpPx(context, 6f),
+                    0,
+                    ExtFreeformConfig.dpPx(context, 6f),
+                )
+                setOnClickListener {
+                    performHapticFeedback(HapticFeedbackConstants.CONTEXT_CLICK)
+                    hideActionBarInternal()
+                    action()
+                }
+            }
+            bar.addView(tv, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+        }
+
+        addItem("全屏", textColor) { callbacks.onRequestFullscreen(state) }
+        addItem("分屏", textColor) { callbacks.onRequestSplit(state) }
+        addItem("迷你", textColor) { callbacks.onRequestMini(state) }
+        addItem("关闭", dangerColor) { callbacks.onRequestClose(state) }
+        return bar
+    }
+}

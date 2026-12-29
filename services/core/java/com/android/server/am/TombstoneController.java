@@ -85,6 +85,11 @@ public final class TombstoneController extends ITombstoneManager.Stub {
     public static final int POLICY_DEFAULT = 0;
     public static final int POLICY_FORCE_FREEZE = 1;
 
+    public static final int FREEFORM_STATE_NONE = 0;
+    public static final int FREEFORM_STATE_VISIBLE = 1;
+    public static final int FREEFORM_STATE_EDGE_DOCKED = 2;
+    private static final long EDGE_FREEZE_DELAY_MS = 180_000L;
+
     private static final String KEY_MASTER = "ext_features_enabled";
     private static final String KEY_ENABLED = "ext_tombstone";
     private static final String SYS_PROP = "sys." + KEY_ENABLED;
@@ -125,6 +130,9 @@ public final class TombstoneController extends ITombstoneManager.Stub {
     private static volatile Map<Integer, AppKey> sUidToKey = Collections.emptyMap();
     private static volatile String sDefaultImePackage = null;
     private static final Set<Integer> sActiveAudioUids = ConcurrentHashMap.newKeySet();
+    private static final Set<Integer> sFreeformVisibleUids = ConcurrentHashMap.newKeySet();
+    private static final ConcurrentHashMap<Integer, Long> sEdgeDockDeadlinesMs =
+            new ConcurrentHashMap<>();
     private static final ConcurrentHashMap<Integer, AtomicInteger> sBlockedCounts =
             new ConcurrentHashMap<>();
     private static final ConcurrentHashMap<Integer, Long> sLastBlockTimeMs =
@@ -295,6 +303,9 @@ public final class TombstoneController extends ITombstoneManager.Stub {
         }
         if (sActiveAudioUids.contains(uid)) {
             return POLICY_DEFAULT;
+        }
+        if (isFreeformExemptUid(uid)) {
+            return POLICY_NEVER_FREEZE;
         }
         if (pr.mServices != null && pr.mServices.hasForegroundServices()
                 && (pr.mServices.getForegroundServiceTypes() & EXEMPT_FGS_TYPES) != 0) {
@@ -499,6 +510,64 @@ public final class TombstoneController extends ITombstoneManager.Stub {
             mSavedCounts.clear();
             scheduleSaveLocked(0L);
         }
+    }
+
+    private static boolean isFreeformExemptUid(int uid) {
+        if (sFreeformVisibleUids.contains(uid)) {
+            return true;
+        }
+        final Long deadline = sEdgeDockDeadlinesMs.get(uid);
+        if (deadline == null) {
+            return false;
+        }
+        if (SystemClock.uptimeMillis() < deadline) {
+            return true;
+        }
+        sEdgeDockDeadlinesMs.remove(uid, deadline);
+        return false;
+    }
+
+    @Override
+    public void setFreeformTaskState(@NonNull String packageName, int userId, int state) {
+        enforceCallerAndGetOwner();
+        if (packageName == null || packageName.isEmpty()) {
+            return;
+        }
+        final int uid;
+        final long token = Binder.clearCallingIdentity();
+        try {
+            uid = mContext.getPackageManager().getPackageUidAsUser(packageName, 0, userId);
+        } catch (PackageManager.NameNotFoundException e) {
+            return;
+        } finally {
+            Binder.restoreCallingIdentity(token);
+        }
+        if (uid < Process.FIRST_APPLICATION_UID) {
+            return;
+        }
+        switch (state) {
+            case FREEFORM_STATE_VISIBLE:
+                sFreeformVisibleUids.add(uid);
+                sEdgeDockDeadlinesMs.remove(uid);
+                break;
+            case FREEFORM_STATE_EDGE_DOCKED: {
+                sFreeformVisibleUids.remove(uid);
+                final long deadline = SystemClock.uptimeMillis() + EDGE_FREEZE_DELAY_MS;
+                sEdgeDockDeadlinesMs.put(uid, deadline);
+                mBgHandler.postDelayed(() -> {
+                    if (sEdgeDockDeadlinesMs.remove(uid, deadline)) {
+                        scheduleReevaluateFreeze();
+                    }
+                }, EDGE_FREEZE_DELAY_MS);
+                break;
+            }
+            case FREEFORM_STATE_NONE:
+            default:
+                sFreeformVisibleUids.remove(uid);
+                sEdgeDockDeadlinesMs.remove(uid);
+                break;
+        }
+        scheduleReevaluateFreeze();
     }
 
     private boolean isHardExemptPackage(String packageName) {

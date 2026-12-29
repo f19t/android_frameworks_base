@@ -1690,8 +1690,20 @@ class WindowState extends WindowContainer<WindowState> implements WindowManagerP
                 mFrozenInsetsState != null ? mFrozenInsetsState : getMergedInsetsState();
         final InsetsState insetsStateForWindow = insetsPolicy.enforceInsetsPolicyForTarget(this,
                 rawInsetsState);
-        return insetsPolicy.adjustInsetsForWindow(this, insetsStateForWindow,
+        final InsetsState adjusted = insetsPolicy.adjustInsetsForWindow(this, insetsStateForWindow,
                 includeTransient);
+        if (getDisplayId() == Display.DEFAULT_DISPLAY && inFreeformWindowingMode()
+                && adjusted.peekSource(InsetsSource.ID_IME) != null
+                && ActivityTaskManagerService.sExtFreeformActive) {
+            final InsetsState copy = new InsetsState(adjusted, true /* copySources */);
+            final InsetsSource imeSource = copy.peekSource(InsetsSource.ID_IME);
+            if (imeSource != null) {
+                imeSource.setVisible(false);
+                imeSource.setFrame(0, 0, 0, 0);
+            }
+            return copy;
+        }
+        return adjusted;
     }
 
     private InsetsState getMergedInsetsState() {

@@ -140,6 +140,8 @@ import com.android.wm.shell.desktopmode.SpringDragToDesktopTransitionHandler;
 import com.android.wm.shell.desktopmode.ToggleResizeDesktopTaskTransitionHandler;
 import com.android.wm.shell.desktopmode.VisualIndicatorUpdateScheduler;
 import com.android.wm.shell.desktopmode.WindowDecorCaptionRepository;
+import com.android.wm.shell.ext.freeform.ExtFreeformController;
+import com.android.wm.shell.ext.freeform.ExtFreeformWindowDecorViewModel;
 import com.android.wm.shell.desktopmode.WindowDragTransitionHandler;
 import com.android.wm.shell.desktopmode.api.DesktopMode;
 import com.android.wm.shell.desktopmode.api.impl.DesktopModeAidlProvider;
@@ -284,6 +286,30 @@ public abstract class WMShellModule {
 
     @WMSingleton
     @Provides
+    static ExtFreeformController provideExtFreeformController(
+            Context context,
+            ShellInit shellInit,
+            ShellTaskOrganizer taskOrganizer,
+            DisplayController displayController,
+            DisplayImeController displayImeController,
+            Transitions transitions,
+            Optional<SplitScreenController> splitScreenController,
+            @ShellMainThread ShellExecutor mainExecutor,
+            @ShellMainThread Handler mainHandler) {
+        return new ExtFreeformController(
+                context,
+                shellInit,
+                taskOrganizer,
+                displayController,
+                displayImeController,
+                transitions,
+                splitScreenController,
+                mainExecutor,
+                mainHandler);
+    }
+
+    @WMSingleton
+    @Provides
     static WindowDecorViewModel provideWindowDecorViewModel(
             Context context,
             @ShellMainThread ShellExecutor mainExecutor,
@@ -302,28 +328,32 @@ public abstract class WMShellModule {
             Optional<DesktopModeWindowDecorViewModel> desktopModeWindowDecorViewModel,
             DesktopState desktopState,
             DesktopConfig desktopConfig,
-            InteractionJankMonitor interactionJankMonitor) {
+            InteractionJankMonitor interactionJankMonitor,
+            ExtFreeformController extFreeformController) {
+        final WindowDecorViewModel delegate;
         if (desktopModeWindowDecorViewModel.isPresent()) {
-            return desktopModeWindowDecorViewModel.get();
+            delegate = desktopModeWindowDecorViewModel.get();
+        } else {
+            delegate = new CaptionWindowDecorViewModel(
+                    context,
+                    mainHandler,
+                    mainExecutor,
+                    bgExecutor,
+                    mainChoreographer,
+                    windowManager,
+                    shellInit,
+                    taskOrganizer,
+                    displayController,
+                    rootTaskDisplayAreaOrganizer,
+                    syncQueue,
+                    transitions,
+                    focusTransitionObserver,
+                    windowDecorViewHostSupplier,
+                    desktopState,
+                    desktopConfig,
+                    interactionJankMonitor);
         }
-        return new CaptionWindowDecorViewModel(
-                context,
-                mainHandler,
-                mainExecutor,
-                bgExecutor,
-                mainChoreographer,
-                windowManager,
-                shellInit,
-                taskOrganizer,
-                displayController,
-                rootTaskDisplayAreaOrganizer,
-                syncQueue,
-                transitions,
-                focusTransitionObserver,
-                windowDecorViewHostSupplier,
-                desktopState,
-                desktopConfig,
-                interactionJankMonitor);
+        return new ExtFreeformWindowDecorViewModel(delegate, extFreeformController);
     }
 
     @WMSingleton
