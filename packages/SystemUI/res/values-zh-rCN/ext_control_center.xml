@@ -16,4 +16,32 @@
     <string name="ext_cc_edit">编辑</string>
     <string name="ext_cc_settings">设置</string>
     <string name="ext_cc_devices_connected"><xliff:g id="count" example="2">%1$d</xliff:g> 个已连接</string>
+    <string name="ext_cc_devices_active_multi"><xliff:g id="name" example="AirPods Pro">%1$s</xliff:g> · <xliff:g id="count" example="2">%2$d</xliff:g> 已连</string>
+    <string name="ext_cc_connected_short">已连</string>
+    <string name="ext_cc_audio_output">音频输出</string>
+    <string name="ext_cc_other_devices">其他设备</string>
+    <string name="ext_cc_wlan">WLAN</string>
+    <string name="ext_cc_bluetooth">蓝牙</string>
+    <string name="ext_cc_bluetooth_settings">蓝牙设置</string>
+    <string name="ext_cc_more_settings">更多设置</string>
+    <string name="ext_cc_display_settings">显示设置</string>
+    <string name="ext_cc_done">完成</string>
+    <string name="ext_cc_reset">重置</string>
+    <string name="ext_cc_wifi_off">WLAN 已关闭，开启后将自动搜索附近网络</string>
+    <string name="ext_cc_wifi_searching">正在搜索附近网络…</string>
+    <string name="ext_cc_wifi_empty">未找到附近网络</string>
+    <string name="ext_cc_unlock_to_view_networks">请解锁后查看 WLAN 网络</string>
+    <string name="ext_cc_bluetooth_off">蓝牙已关闭，开启后可连接耳机、手表等设备</string>
+    <string name="ext_cc_bluetooth_empty">暂无已配对设备</string>
+    <string name="ext_cc_pair_new_device">配对新设备</string>
+    <string name="ext_cc_auto_brightness">自动亮度</string>
+    <string name="ext_cc_auto_brightness_summary">根据环境光线自动调节屏幕亮度</string>
+    <string name="ext_cc_edit_tiles">编辑磁贴</string>
+    <string name="ext_cc_added_tiles">已添加（<xliff:g id="count" example="14">%1$d</xliff:g>）</string>
+    <string name="ext_cc_available_tiles">可添加（点击 + 加入）</string>
+    <string name="ext_cc_edit_hint">点磁贴排序 · 点 − 移除</string>
+    <string name="ext_cc_all_tiles_added">所有磁贴均已添加</string>
+    <string name="ext_cc_primary_tile">主磁贴</string>
+    <string name="ext_cc_move_prev">← 前移</string>
+    <string name="ext_cc_move_next">后移 →</string>
 </resources>

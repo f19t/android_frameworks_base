@@ -86,6 +86,7 @@ import com.android.systemui.ext.media.ExtMedia
 import com.android.systemui.ext.ui.ExtColors
 import com.android.systemui.ext.ui.ExtHaptics
 import com.android.systemui.ext.ui.ExtMotion
+import com.android.systemui.ext.ui.InteractiveVerticalSlider
 import com.android.systemui.ext.ui.VerticalSlider
 import com.android.systemui.ext.ui.extPressScale
 import com.android.systemui.res.R
@@ -167,6 +168,9 @@ class SliderUi(
     val onBlocked: (() -> Unit)? = null,
     /** 两端之间还有几级，0 表示连续。 */
     val steps: Int = 0,
+    val autoMode: Boolean = false,
+    val onIconClick: (() -> Unit)? = null,
+    val onLongPress: (() -> Unit)? = null,
 )
 
 /**
@@ -194,6 +198,7 @@ fun ControlCenterLayout(
     ringer: Ringer,
     onRinger: (Ringer) -> Unit,
     modifier: Modifier = Modifier,
+    activeDeviceName: String? = null,
 ) {
     val tileRows = tiles.chunked(ControlCenterDimens.Columns)
     val rowCount = FIXED_ROWS + tileRows.size
@@ -223,13 +228,18 @@ fun ControlCenterLayout(
                 horizontalArrangement = spacedBy(ControlCenterDimens.Gap),
             ) {
                 if (brightness != null) {
-                    Slider(brightness, R.drawable.ic_ext_sun, R.string.ext_cc_brightness)
+                    BrightnessSlider(brightness, R.string.ext_cc_brightness)
                 }
                 Slider(volume, R.drawable.ic_ext_vol, R.string.ext_cc_volume)
             }
         }
         CardRow(Modifier.row(3)) {
-            DevicesCard(connectedDevices, onDevices, Modifier.weight(1f).fillMaxHeight())
+            DevicesCard(
+                connected = connectedDevices,
+                activeDeviceName = activeDeviceName,
+                onClick = onDevices,
+                modifier = Modifier.weight(1f).fillMaxHeight(),
+            )
             RingerCard(ringer, onRinger, Modifier.weight(1f).fillMaxHeight())
         }
         tileRows.forEachIndexed { index, row ->
@@ -495,6 +505,29 @@ private fun Labels(title: String, secondary: String?) {
 }
 
 @Composable
+private fun RowScope.BrightnessSlider(slider: SliderUi, label: Int) {
+    InteractiveVerticalSlider(
+        value = slider.value,
+        label = stringResource(label),
+        onChange = slider.onChange,
+        onFinished = slider.onFinished,
+        onBlocked = slider.onBlocked,
+        steps = slider.steps,
+        onIconClick = slider.onIconClick,
+        onLongPress = slider.onLongPress,
+        modifier = Modifier.weight(1f).fillMaxHeight(),
+    ) { tint, covered, progress ->
+        DynamicSunIcon(
+            tint = tint,
+            progress = progress,
+            autoMode = slider.autoMode,
+            covered = covered,
+            showAutoBadge = true,
+        )
+    }
+}
+
+@Composable
 private fun RowScope.Slider(slider: SliderUi, icon: Int, label: Int) {
     VerticalSlider(
         value = slider.value,
@@ -515,9 +548,28 @@ private fun RowScope.Slider(slider: SliderUi, icon: Int, label: Int) {
 }
 
 @Composable
-private fun DevicesCard(connected: Int, onClick: () -> Unit, modifier: Modifier) {
+private fun DevicesCard(
+    connected: Int,
+    activeDeviceName: String?,
+    onClick: () -> Unit,
+    modifier: Modifier,
+) {
     val colors = ExtColors.current
     val view = LocalView.current
+    val bubbleColor by
+        animateColorAsState(
+            if (connected > 0) colors.accent else colors.iconOff,
+            ExtMotion.fade(),
+            label = "devices_bubble",
+        )
+    val subtitle =
+        when {
+            !activeDeviceName.isNullOrBlank() && connected > 1 ->
+                stringResource(R.string.ext_cc_devices_active_multi, activeDeviceName, connected)
+            !activeDeviceName.isNullOrBlank() -> activeDeviceName
+            connected > 0 -> stringResource(R.string.ext_cc_devices_connected, connected)
+            else -> stringResource(R.string.ext_cc_devices_none)
+        }
     Row(
         modifier
             .extPressScale()
@@ -532,7 +584,7 @@ private fun DevicesCard(connected: Int, onClick: () -> Unit, modifier: Modifier)
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Box(
-            Modifier.size(BUBBLE).clip(CircleShape).background(colors.iconOff),
+            Modifier.size(BUBBLE).clip(CircleShape).background(bubbleColor),
             contentAlignment = Alignment.Center,
         ) {
             Icon(
@@ -542,11 +594,7 @@ private fun DevicesCard(connected: Int, onClick: () -> Unit, modifier: Modifier)
                 tint = Color.White,
             )
         }
-        Labels(
-            stringResource(R.string.ext_cc_devices),
-            if (connected > 0) stringResource(R.string.ext_cc_devices_connected, connected)
-            else stringResource(R.string.ext_cc_devices_none),
-        )
+        Labels(stringResource(R.string.ext_cc_devices), subtitle)
     }
 }
 

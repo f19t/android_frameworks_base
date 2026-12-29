@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 自绘图标，来源是主仓库 docs/效果图/控制中心.html -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <path
+        android:pathData="M8.4,4h7.2a2.4,2.4 0 0,1 2.4,2.4v11.2a2.4,2.4 0 0,1 -2.4,2.4h-7.2a2.4,2.4 0 0,1 -2.4,-2.4v-11.2a2.4,2.4 0 0,1 2.4,-2.4zM9 15.5l3 2.5 3-2.5M12 11v7"
+        android:strokeWidth="1.8"
+        android:strokeColor="#FFFFFFFF"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round" />
+</vector>

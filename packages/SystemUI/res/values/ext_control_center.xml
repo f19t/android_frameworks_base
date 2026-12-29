@@ -18,4 +18,32 @@
     <string name="ext_cc_edit">Edit</string>
     <string name="ext_cc_settings">Settings</string>
     <string name="ext_cc_devices_connected"><xliff:g id="count" example="2">%1$d</xliff:g> connected</string>
+    <string name="ext_cc_devices_active_multi"><xliff:g id="name" example="AirPods Pro">%1$s</xliff:g> · <xliff:g id="count" example="2">%2$d</xliff:g> connected</string>
+    <string name="ext_cc_connected_short">Connected</string>
+    <string name="ext_cc_audio_output">Audio output</string>
+    <string name="ext_cc_other_devices">Other devices</string>
+    <string name="ext_cc_wlan">WLAN</string>
+    <string name="ext_cc_bluetooth">Bluetooth</string>
+    <string name="ext_cc_bluetooth_settings">Bluetooth settings</string>
+    <string name="ext_cc_more_settings">More settings</string>
+    <string name="ext_cc_display_settings">Display settings</string>
+    <string name="ext_cc_done">Done</string>
+    <string name="ext_cc_reset">Reset</string>
+    <string name="ext_cc_wifi_off">WLAN is turned off. Turn it on to see nearby networks.</string>
+    <string name="ext_cc_wifi_searching">Searching for networks…</string>
+    <string name="ext_cc_wifi_empty">No networks found</string>
+    <string name="ext_cc_unlock_to_view_networks">Unlock to view WLAN networks</string>
+    <string name="ext_cc_bluetooth_off">Bluetooth is turned off. Turn it on to connect devices.</string>
+    <string name="ext_cc_bluetooth_empty">No paired devices</string>
+    <string name="ext_cc_pair_new_device">Pair new device</string>
+    <string name="ext_cc_auto_brightness">Auto brightness</string>
+    <string name="ext_cc_auto_brightness_summary">Adjust screen brightness based on ambient light</string>
+    <string name="ext_cc_edit_tiles">Edit tiles</string>
+    <string name="ext_cc_added_tiles">Added (<xliff:g id="count" example="14">%1$d</xliff:g>)</string>
+    <string name="ext_cc_available_tiles">Available (tap + to add)</string>
+    <string name="ext_cc_edit_hint">Tap to reorder · tap − to remove</string>
+    <string name="ext_cc_all_tiles_added">All tiles have been added</string>
+    <string name="ext_cc_primary_tile">Primary</string>
+    <string name="ext_cc_move_prev">← Prev</string>
+    <string name="ext_cc_move_next">Next →</string>
 </resources>

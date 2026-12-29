@@ -124,6 +124,7 @@ import com.android.systemui.dump.DumpManager
 import com.android.systemui.ext.controlcenter.ControlCenter
 import com.android.systemui.ext.controlcenter.ControlCenterViewModel
 import com.android.systemui.ext.controlcenter.ui.ControlCenterContent
+import com.android.systemui.ext.controlcenter.ui.ControlCenterEditMode
 import com.android.systemui.ext.splitshade.SplitShade
 import com.android.systemui.initOnBackPressedDispatcherOwner
 import com.android.systemui.keyboard.shortcut.ui.composable.InteractionsConfig
@@ -989,6 +990,14 @@ constructor(
 
     @Composable
     private fun EditModeElement(modifier: Modifier = Modifier) {
+        if (ControlCenter.enabled) {
+            ControlCenterEditMode(
+                viewModel = viewModel.containerViewModel.editModeViewModel,
+                onReset = controlCenterViewModel::resetTiles,
+                modifier = modifier.fillMaxWidth().padding(top = { viewModel.qqsHeaderHeight }),
+            )
+            return
+        }
         // No need for top padding, the Scaffold inside takes care of the correct insets
         val horizontalPadding = QuickSettingsShade.Dimensions.HorizontalPadding
         EditMode(

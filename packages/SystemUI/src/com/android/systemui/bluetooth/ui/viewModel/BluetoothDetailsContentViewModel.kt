@@ -51,6 +51,7 @@ import com.android.systemui.dagger.SysUISingleton
 import com.android.systemui.dagger.qualifiers.Application
 import com.android.systemui.dagger.qualifiers.Background
 import com.android.systemui.dagger.qualifiers.Main
+import com.android.systemui.ext.controlcenter.ControlCenter
 import com.android.systemui.qs.flags.QsDetailedView
 import com.android.systemui.res.R
 import com.android.systemui.statusbar.phone.SystemUIDialog
@@ -136,6 +137,9 @@ constructor(
 
     /** Shows the bluetooth dialog. */
     fun showDialog(expandable: Expandable?) {
+        if (ControlCenter.enabled && ControlCenter.openBluetoothDialog(expandable)) {
+            return
+        }
         cancelJob()
 
         job =

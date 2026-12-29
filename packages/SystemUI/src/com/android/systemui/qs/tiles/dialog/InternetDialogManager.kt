@@ -28,6 +28,7 @@ import com.android.systemui.animation.TransitionAnimator
 import com.android.systemui.coroutines.newTracingContext
 import com.android.systemui.dagger.SysUISingleton
 import com.android.systemui.dagger.qualifiers.Background
+import com.android.systemui.ext.controlcenter.ControlCenter
 import com.android.systemui.qs.flags.QsDetailedView
 import com.android.systemui.res.R
 import com.android.systemui.retail.domain.interactor.RetailModeInteractor
@@ -107,6 +108,12 @@ constructor(
             // If `QsDetailedView` is enabled, it should show the details view.
             // Will still show the dialog if it's not dual shade mode, or it's in retail mode.
             QsDetailedView.assertInLegacyMode()
+        }
+        if (
+            ControlCenter.enabled &&
+                ControlCenter.openInternetDialog(canConfigWifi, aboveStatusBar, expandable)
+        ) {
+            return
         }
         if (dialog != null) {
             if (DEBUG) {
