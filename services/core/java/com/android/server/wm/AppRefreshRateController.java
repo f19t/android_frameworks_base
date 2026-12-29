@@ -302,7 +302,7 @@ final class AppRefreshRateController extends IAppRefreshRateManager.Stub {
         if (UserHandle.getAppId(uid) == Process.SYSTEM_UID) {
             return;
         }
-        if (mContext.getPackageManager().checkUidSignatures(Process.SYSTEM_UID, uid)
+        if (mContext.getPackageManager().checkSignatures(Process.SYSTEM_UID, uid)
                 != PackageManager.SIGNATURE_MATCH) {
             throw new SecurityException("Caller uid " + uid + " is not platform signed");
         }
