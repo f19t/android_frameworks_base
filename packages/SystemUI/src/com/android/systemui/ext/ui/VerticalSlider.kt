@@ -20,7 +20,6 @@ import androidx.compose.animation.core.Animatable
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
-import androidx.compose.foundation.gestures.awaitVerticalTouchSlopOrCancellation
 import androidx.compose.foundation.gestures.verticalDrag
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.padding
@@ -43,6 +42,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.changedToUpIgnoreConsumed
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.platform.LocalView
@@ -80,6 +80,72 @@ fun VerticalSlider(
     onBlocked: (() -> Unit)? = null,
     icon: @Composable (Color) -> Unit,
 ) {
+    VerticalSliderCore(
+        value = value,
+        label = label,
+        onChange = onChange,
+        onFinished = onFinished,
+        modifier = modifier,
+        radius = radius,
+        steps = steps,
+        onBlocked = onBlocked,
+        onIconClick = null,
+        onLongPress = null,
+        iconBottomPadding = ICON_BOTTOM,
+    ) { tint, _, _ ->
+        icon(tint)
+    }
+}
+
+/**
+ * 支持底部图标点击（如切换自动亮度）、长按打开详情弹窗与实时进度图标动画的竖滑块。
+ * 单独命名以保持旧版 [VerticalSlider] 签名 100% 兼容。
+ */
+@Composable
+fun InteractiveVerticalSlider(
+    value: Float,
+    label: String,
+    onChange: (Float) -> Unit,
+    onFinished: (Float) -> Unit,
+    modifier: Modifier = Modifier,
+    radius: Dp = 40.dp,
+    steps: Int = 0,
+    onBlocked: (() -> Unit)? = null,
+    onIconClick: (() -> Unit)? = null,
+    onLongPress: (() -> Unit)? = null,
+    icon: @Composable (tint: Color, covered: Boolean, progress: () -> Float) -> Unit,
+) {
+    VerticalSliderCore(
+        value = value,
+        label = label,
+        onChange = onChange,
+        onFinished = onFinished,
+        modifier = modifier,
+        radius = radius,
+        steps = steps,
+        onBlocked = onBlocked,
+        onIconClick = onIconClick,
+        onLongPress = onLongPress,
+        iconBottomPadding = INTERACTIVE_ICON_BOTTOM,
+        icon = icon,
+    )
+}
+
+@Composable
+private fun VerticalSliderCore(
+    value: Float,
+    label: String,
+    onChange: (Float) -> Unit,
+    onFinished: (Float) -> Unit,
+    modifier: Modifier,
+    radius: Dp,
+    steps: Int,
+    onBlocked: (() -> Unit)?,
+    onIconClick: (() -> Unit)?,
+    onLongPress: (() -> Unit)?,
+    iconBottomPadding: Dp,
+    icon: @Composable (tint: Color, covered: Boolean, progress: () -> Float) -> Unit,
+) {
     val colors = ExtColors.current
     val view = LocalView.current
     val scope = rememberCoroutineScope()
@@ -90,6 +156,8 @@ fun VerticalSlider(
     val currentOnChange by rememberUpdatedState(onChange)
     val currentOnFinished by rememberUpdatedState(onFinished)
     val currentOnBlocked by rememberUpdatedState(onBlocked)
+    val currentOnIconClick by rememberUpdatedState(onIconClick)
+    val currentOnLongPress by rememberUpdatedState(onLongPress)
 
     var settling by remember { mutableStateOf(false) }
     // 拖动时以手指为准。系统回传的值会慢一步，松手后稍等再跟随，免得先弹回旧的位置
@@ -130,25 +198,90 @@ fun VerticalSlider(
                 }
             }
             .pointerInput(Unit) {
+                val iconHitZonePx = ICON_HIT_HEIGHT.toPx()
+                val touchSlop = viewConfiguration.touchSlop
+                val longPressTimeout = viewConfiguration.longPressTimeoutMillis
                 awaitEachGesture {
                     val down = awaitFirstDown(requireUnconsumed = false)
                     down.consume()
                     // 面板会拦截上下滑动用来收起，手指落在滑块上时不让它拦截
                     view.parent?.requestDisallowInterceptTouchEvent(true)
-                    val start = awaitVerticalTouchSlopOrCancellation(down.id) { c, _ -> c.consume() }
+
+                    var longPressed = false
+                    var dragStarted = false
+                    val longPressJob =
+                        if (currentOnLongPress != null) {
+                            scope.launch {
+                                delay(longPressTimeout)
+                                if (!dragStarted) {
+                                    longPressed = true
+                                    ExtHaptics.longPress(view)
+                                    currentOnLongPress?.invoke()
+                                }
+                            }
+                        } else {
+                            null
+                        }
+
+                    var startPointer = down
+                    var accumulatedY = 0f
+                    var releasedEarly = false
+                    while (!dragStarted && !longPressed) {
+                        val event = awaitPointerEvent()
+                        val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                        if (change.changedToUpIgnoreConsumed()) {
+                            releasedEarly = true
+                            break
+                        }
+                        accumulatedY += change.positionChange().y
+                        if (abs(accumulatedY) > touchSlop) {
+                            dragStarted = true
+                            startPointer = change
+                            change.consume()
+                            longPressJob?.cancel()
+                            break
+                        }
+                    }
+
+                    longPressJob?.cancel()
+
+                    if (longPressed) {
+                        // 长按已触发，等待手指抬起，不改动滑块数值
+                        while (true) {
+                            val event = awaitPointerEvent()
+                            val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                            change.consume()
+                            if (change.changedToUpIgnoreConsumed()) break
+                        }
+                        return@awaitEachGesture
+                    }
+
+                    if (releasedEarly || !dragStarted) {
+                        val blocked = currentOnBlocked
+                        if (blocked != null) {
+                            blocked()
+                        } else if (
+                            currentOnIconClick != null &&
+                                down.position.y >= size.height - iconHitZonePx
+                        ) {
+                            currentOnIconClick?.invoke()
+                        }
+                        return@awaitEachGesture
+                    }
+
                     val blocked = currentOnBlocked
                     if (blocked != null) {
                         blocked()
                         return@awaitEachGesture
                     }
-                    if (start == null) return@awaitEachGesture
+
                     var position = shown.value
                     var rawOverdrag = 0f
                     var hitEdge = position == 0f || position == 1f
                     var lastStep = if (steps > 0) (position * (steps + 1)).roundToInt() else -1
                     dragging = true
                     try {
-                        verticalDrag(start.id) { change ->
+                        verticalDrag(startPointer.id) { change ->
                             val delta = -change.positionChange().y / size.height
                             change.consume()
                             val old = position
@@ -199,14 +332,17 @@ fun VerticalSlider(
             },
         contentAlignment = Alignment.BottomCenter,
     ) {
-        Box(Modifier.padding(bottom = ICON_BOTTOM)) {
+        Box(Modifier.padding(bottom = iconBottomPadding)) {
+            val covered = shown.value > COVERED
             // 图标落在已填充的部分时改成白色
-            icon(if (shown.value > COVERED) Color.White else colors.text)
+            icon(if (covered) Color.White else colors.text, covered) { shown.value }
         }
     }
 }
 
 private val ICON_BOTTOM = 18.dp
+private val INTERACTIVE_ICON_BOTTOM = 15.dp
+private val ICON_HIT_HEIGHT = 64.dp
 private const val COVERED = 0.18f
 private const val SETTLE_MS = 100L
 private const val OVERDRAG_FACTOR = 0.15f

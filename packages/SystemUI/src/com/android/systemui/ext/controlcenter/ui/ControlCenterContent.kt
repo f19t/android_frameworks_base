@@ -21,11 +21,13 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.material3.Icon as ComposeIcon
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -33,6 +35,7 @@ import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.Dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -80,6 +83,7 @@ fun ControlCenterContent(
     val volume by viewModel.volume.collectAsStateWithLifecycle(null)
     val ringer by viewModel.ringer.collectAsStateWithLifecycle(Ringer.Ring)
     val devices by viewModel.connectedDevices.collectAsStateWithLifecycle(0)
+    val activeDeviceName by viewModel.activeDeviceName.collectAsStateWithLifecycle(null)
     val settings by footerViewModel.settings.collectAsStateWithLifecycle(null)
 
     Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.TopCenter) {
@@ -112,8 +116,18 @@ fun ControlCenterContent(
             tiles = otherSlots,
             media = media,
             brightness =
-                if (showBrightness) brightness(containerViewModel.brightnessSliderViewModel)
-                else null,
+                if (showBrightness) {
+                    brightness(
+                        viewModel = containerViewModel.brightnessSliderViewModel,
+                        onLongPress = {
+                            viewModel.openBrightnessSheet(
+                                containerViewModel.brightnessSliderViewModel
+                            )
+                        },
+                    )
+                } else {
+                    null
+                },
             volume =
                 SliderUi(
                     value = volume?.let { ControlCenterViewModel.toLevel(it) } ?: 0f,
@@ -123,6 +137,7 @@ fun ControlCenterContent(
                         volume?.let { (it.maxVolume - it.minVolume - 1).coerceAtLeast(0) } ?: 0,
                 ),
             connectedDevices = devices,
+            activeDeviceName = activeDeviceName,
             onDevices = viewModel::openDevices,
             ringer = ringer,
             onRinger = viewModel::setRinger,
@@ -131,11 +146,15 @@ fun ControlCenterContent(
 }
 
 @Composable
-private fun brightness(viewModel: BrightnessSliderViewModel): SliderUi? {
+private fun brightness(
+    viewModel: BrightnessSliderViewModel,
+    onLongPress: () -> Unit,
+): SliderUi? {
     val current = viewModel.currentBrightness
     // 还没有读到亮度
     if (current == BrightnessSliderViewModel.initialValue) return null
     val context = LocalContext.current
+    val view = LocalView.current
     val scope = rememberCoroutineScope()
     val restriction by
         viewModel.policyRestriction.collectAsStateWithLifecycle(PolicyRestriction.NoRestriction)
@@ -167,6 +186,12 @@ private fun brightness(viewModel: BrightnessSliderViewModel): SliderUi? {
                 }
                 else -> null
             },
+        autoMode = viewModel.autoMode,
+        onIconClick = {
+            ExtHaptics.toggle(view, !viewModel.autoMode)
+            viewModel.onIconClick()
+        },
+        onLongPress = onLongPress,
     )
 }
 
@@ -194,13 +219,23 @@ private class SystemTile(private val tile: TileViewModel) : TileSlot {
 
     @Composable
     override fun Icon(tint: Color, size: Dp) {
-        val state by tile.state.collectAsStateWithLifecycle(tile.currentState)
-        val provider = remember(state) { state.toIconProvider() }
-        SmallTileContent(
-            iconProvider = { loadIcon(provider) },
-            color = tint,
-            size = { size },
-        )
+        val customIcon = remember(tile.spec.spec) { tileIconRes(tile.spec.spec) }
+        if (customIcon != null) {
+            ComposeIcon(
+                painterResource(customIcon),
+                contentDescription = null,
+                modifier = Modifier.size(size),
+                tint = tint,
+            )
+        } else {
+            val state by tile.state.collectAsStateWithLifecycle(tile.currentState)
+            val provider = remember(state) { state.toIconProvider() }
+            SmallTileContent(
+                iconProvider = { loadIcon(provider) },
+                color = tint,
+                size = { size },
+            )
+        }
     }
 
     @Composable

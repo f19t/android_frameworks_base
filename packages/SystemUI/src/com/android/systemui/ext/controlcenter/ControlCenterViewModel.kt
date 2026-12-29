@@ -27,14 +27,20 @@ import com.android.settingslib.volume.domain.interactor.AudioVolumeInteractor
 import com.android.settingslib.volume.shared.model.AudioStream
 import com.android.settingslib.volume.shared.model.AudioStreamModel
 import com.android.settingslib.volume.shared.model.RingerMode
+import com.android.systemui.brightness.ui.viewmodel.BrightnessSliderViewModel
 import com.android.systemui.broadcast.BroadcastDispatcher
 import com.android.systemui.dagger.SysUISingleton
 import com.android.systemui.dagger.qualifiers.Application
+import com.android.systemui.ext.controlcenter.ui.ControlCenterBrightnessSheet
 import com.android.systemui.ext.controlcenter.ui.Ringer
+import com.android.systemui.ext.controlcenter.ui.createControlCenterDialog
 import com.android.systemui.ext.media.ExtMedia
 import com.android.systemui.ext.media.ExtMediaSource
 import com.android.systemui.plugins.ActivityStarter
+import com.android.systemui.qs.pipeline.domain.interactor.CurrentTilesInteractor
 import com.android.systemui.settings.UserTracker
+import com.android.systemui.statusbar.phone.SystemUIDialog
+import com.android.systemui.statusbar.phone.SystemUIDialogFactory
 import com.android.systemui.statusbar.policy.BluetoothController
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -65,9 +71,15 @@ constructor(
     private val broadcastDispatcher: BroadcastDispatcher,
     private val activityStarter: ActivityStarter,
     private val userTracker: UserTracker,
+    private val extDevicesDialogController: ExtDevicesDialogController,
+    private val systemUIDialogFactory: SystemUIDialogFactory,
+    private val currentTilesInteractor: CurrentTilesInteractor,
     mediaSource: ExtMediaSource,
 ) {
     private val mediaStream = AudioStream(AudioManager.STREAM_MUSIC)
+    private var latestMediaPackage: String? = null
+    private var latestConnectedCount: Int = 0
+    private var brightnessDialog: SystemUIDialog? = null
 
     /** 拖动时会很快产生很多次修改，只保留最新的一次，依次执行，避免先后顺序错乱。 */
     private val requestedVolume = Channel<Int>(Channel.CONFLATED)
@@ -76,6 +88,7 @@ constructor(
         scope.launch {
             for (volume in requestedVolume) volumeInteractor.setVolume(mediaStream, volume)
         }
+        scope.launch { mediaSource.current.collect { latestMediaPackage = it?.packageName } }
     }
 
     val media: Flow<ExtMedia?> = mediaSource.current
@@ -101,15 +114,46 @@ constructor(
                         override fun onBluetoothDevicesChanged() = update()
 
                         private fun update() {
-                            trySend(bluetoothController.connectedDevices.size)
+                            val size = bluetoothController.connectedDevices.size
+                            latestConnectedCount = size
+                            trySend(size)
                         }
                     }
                 bluetoothController.addCallback(callback)
-                trySend(bluetoothController.connectedDevices.size)
+                val initial = bluetoothController.connectedDevices.size
+                latestConnectedCount = initial
+                trySend(initial)
                 awaitClose { bluetoothController.removeCallback(callback) }
             }
             .conflate()
             .distinctUntilChanged()
+
+    /** 当前活跃/首个已连接的蓝牙设备名称，用于「我的设备」卡片副标题。 */
+    val activeDeviceName: Flow<String?> =
+        callbackFlow {
+                val callback =
+                    object : BluetoothController.Callback {
+                        override fun onBluetoothStateChange(enabled: Boolean) = update()
+
+                        override fun onBluetoothDevicesChanged() = update()
+
+                        private fun update() {
+                            trySend(readActiveDeviceName())
+                        }
+                    }
+                bluetoothController.addCallback(callback)
+                trySend(readActiveDeviceName())
+                awaitClose { bluetoothController.removeCallback(callback) }
+            }
+            .conflate()
+            .distinctUntilChanged()
+
+    private fun readActiveDeviceName(): String? {
+        if (!bluetoothController.isBluetoothEnabled) return null
+        val devices = bluetoothController.connectedDevices
+        if (devices.isEmpty()) return null
+        return devices.firstOrNull { it.isConnected }?.name ?: devices.first().name
+    }
 
     /** 时间每分钟变化一次，修改时间、时区后也会更新。 */
     val clock: Flow<Clock> =
@@ -161,10 +205,33 @@ constructor(
     }
 
     fun openDevices() {
-        activityStarter.postStartActivityDismissingKeyguard(
-            Intent(Settings.ACTION_BLUETOOTH_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
-            0,
-        )
+        extDevicesDialogController.show(latestMediaPackage, latestConnectedCount)
+    }
+
+    fun openBrightnessSheet(brightnessViewModel: BrightnessSliderViewModel) {
+        brightnessDialog?.dismiss()
+        val dialog =
+            systemUIDialogFactory.createControlCenterDialog { d ->
+                ControlCenterBrightnessSheet(
+                    viewModel = brightnessViewModel,
+                    onOpenDisplaySettings = {
+                        d.dismiss()
+                        activityStarter.postStartActivityDismissingKeyguard(
+                            Intent(Settings.ACTION_DISPLAY_SETTINGS)
+                                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+                            0,
+                        )
+                    },
+                    onDismiss = { d.dismiss() },
+                )
+            }
+        brightnessDialog = dialog
+        dialog.setOnDismissListener { if (brightnessDialog === dialog) brightnessDialog = null }
+        dialog.show()
+    }
+
+    fun resetTiles() {
+        currentTilesInteractor.resetTiles()
     }
 
     data class Clock(val time: String, val date: String)
