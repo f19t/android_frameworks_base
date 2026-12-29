@@ -6743,10 +6743,22 @@ public class PhoneWindowManager implements WindowManagerPolicy {
         }
 
         mThreeFingerScreenshot = new ThreeFingerScreenshot(mContext, mHandler,
-                () -> mDefaultDisplayPolicy.isAwake(), () -> {
+                () -> mDefaultDisplayPolicy.isAwake(),
+                () -> {
                     takeScreenshot(TAKE_SCREENSHOT_FULLSCREEN, SCREENSHOT_KEY_OTHER);
                     performHapticFeedback(HapticFeedbackConstants.LONG_PRESS,
                             "Three Finger Screenshot");
+                },
+                () -> {
+                    if (isKeyguardLocked()) {
+                        return;
+                    }
+                    performHapticFeedback(HapticFeedbackConstants.LONG_PRESS,
+                            "Three Finger Island Capture");
+                    final Intent intent = new Intent("org.f19t.island.action.CAPTURE_GESTURE")
+                            .setPackage("org.f19t.island")
+                            .addFlags(Intent.FLAG_RECEIVER_FOREGROUND);
+                    mContext.sendBroadcastAsUser(intent, UserHandle.CURRENT);
                 });
         mThreeFingerScreenshot.start();
 

@@ -25,9 +25,10 @@ import android.provider.Settings;
 import java.util.function.BooleanSupplier;
 
 /**
- * 三指下滑截图的开关和生命周期。手势识别在 {@link ThreeFingersSwipeListener}。
+ * 三指手势的开关和生命周期：下滑普通截图，上滑触发万能上岛（内存截屏不入相册）。
+ * 手势识别在 {@link ThreeFingersSwipeListener}。
  *
- * 只有开关打开并且设备处于唤醒状态时，才存在监听线程和输入监视器；关闭、息屏或 AOD 时都会释放。
+ * 任一开关打开并且设备处于唤醒状态时，才存在监听线程和输入监视器；全部关闭、息屏或 AOD 时都会释放。
  * 创建和释放只在 {@link #mHandler} 上进行，不持有 PhoneWindowManager 的锁：创建输入监视器要拿
  * WindowManagerGlobalLock，持锁调用会造成死锁。
  */
@@ -37,28 +38,41 @@ class ThreeFingerScreenshot {
     private static final String KEY_FEATURES_ENABLED = "ext_features_enabled";
     /** 三指下滑截图，默认关。 */
     private static final String KEY_THREE_FINGER_SCREENSHOT = "ext_three_finger_screenshot";
+    /** 万能上岛（三指上滑），默认关。 */
+    private static final String KEY_AI_ISLAND = "ext_ai_island";
 
     private final Context mContext;
     private final Handler mHandler;
     private final BooleanSupplier mIsAwake;
     private final Runnable mTakeScreenshot;
+    private final Runnable mCaptureToIsland;
 
     /** 在 mHandler 上写入，其他线程可读。 */
-    private volatile boolean mEnabled;
+    private volatile boolean mDownEnabled;
+    private volatile boolean mUpEnabled;
     /** 不监听时为 null。只在 mHandler 上访问。 */
     private ThreeFingersSwipeListener mListener;
 
     /**
      * @param handler        PhoneWindowManager 的 Handler
      * @param isAwake        默认屏幕是否处于唤醒状态，须可在任意线程读取
-     * @param takeScreenshot 截图动作，在 handler 上执行
+     * @param takeScreenshot 下滑截图动作，在 handler 上执行
      */
     ThreeFingerScreenshot(Context context, Handler handler, BooleanSupplier isAwake,
             Runnable takeScreenshot) {
+        this(context, handler, isAwake, takeScreenshot, null);
+    }
+
+    /**
+     * @param captureToIsland 上滑截屏上岛动作（可为 null），在 handler 上执行
+     */
+    ThreeFingerScreenshot(Context context, Handler handler, BooleanSupplier isAwake,
+            Runnable takeScreenshot, Runnable captureToIsland) {
         mContext = context;
         mHandler = handler;
         mIsAwake = isAwake;
         mTakeScreenshot = takeScreenshot;
+        mCaptureToIsland = captureToIsland;
     }
 
     /** 开始监听开关并按当前值生效，只调用一次。 */
@@ -76,6 +90,8 @@ class ThreeFingerScreenshot {
                 false, observer, UserHandle.USER_ALL);
         resolver.registerContentObserver(Settings.Secure.getUriFor(KEY_THREE_FINGER_SCREENSHOT),
                 false, observer, UserHandle.USER_ALL);
+        resolver.registerContentObserver(Settings.Secure.getUriFor(KEY_AI_ISLAND),
+                false, observer, UserHandle.USER_ALL);
         mHandler.post(this::updateEnabled);
     }
 
@@ -86,28 +102,41 @@ class ThreeFingerScreenshot {
 
     /** 设备已唤醒或已休眠，须在 isAwake 的值更新之后调用。 */
     void onAwakeChanged() {
-        if (mEnabled) {
+        if (mDownEnabled || mUpEnabled) {
             mHandler.post(this::updateListener);
         }
     }
 
     private void updateEnabled() {
         final ContentResolver resolver = mContext.getContentResolver();
-        mEnabled = Settings.Secure.getIntForUser(resolver, KEY_FEATURES_ENABLED, 1,
-                        UserHandle.USER_CURRENT) != 0
-                && Settings.Secure.getIntForUser(resolver, KEY_THREE_FINGER_SCREENSHOT, 0,
+        final boolean master = Settings.Secure.getIntForUser(resolver, KEY_FEATURES_ENABLED, 1,
+                UserHandle.USER_CURRENT) != 0;
+        mDownEnabled = master && Settings.Secure.getIntForUser(resolver,
+                KEY_THREE_FINGER_SCREENSHOT, 0, UserHandle.USER_CURRENT) == 1;
+        mUpEnabled = master && mCaptureToIsland != null
+                && Settings.Secure.getIntForUser(resolver, KEY_AI_ISLAND, 0,
                         UserHandle.USER_CURRENT) == 1;
         updateListener();
     }
 
     private void updateListener() {
-        final boolean shouldListen = mEnabled && mIsAwake.getAsBoolean();
+        final boolean shouldListen = (mDownEnabled || mUpEnabled) && mIsAwake.getAsBoolean();
         if (shouldListen == (mListener != null)) {
             return;
         }
         if (shouldListen) {
             mListener = new ThreeFingersSwipeListener(mContext,
-                    () -> mHandler.post(this::onSwipe));
+                    new ThreeFingersSwipeListener.Callbacks() {
+                        @Override
+                        public void onSwipeThreeFingers() {
+                            mHandler.post(ThreeFingerScreenshot.this::onSwipeDown);
+                        }
+
+                        @Override
+                        public void onSwipeUpThreeFingers() {
+                            mHandler.post(ThreeFingerScreenshot.this::onSwipeUp);
+                        }
+                    });
             mListener.start();
         } else {
             mListener.stop();
@@ -115,10 +144,17 @@ class ThreeFingerScreenshot {
         }
     }
 
-    private void onSwipe() {
+    private void onSwipeDown() {
         // 手势识别后到这里执行前，功能可能已经关闭或设备已经休眠。
-        if (mListener != null && mIsAwake.getAsBoolean()) {
+        if (mListener != null && mDownEnabled && mIsAwake.getAsBoolean()) {
             mTakeScreenshot.run();
+        }
+    }
+
+    private void onSwipeUp() {
+        if (mListener != null && mUpEnabled && mIsAwake.getAsBoolean()
+                && mCaptureToIsland != null) {
+            mCaptureToIsland.run();
         }
     }
 }

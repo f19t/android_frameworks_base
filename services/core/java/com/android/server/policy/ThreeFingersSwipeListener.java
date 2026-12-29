@@ -189,6 +189,9 @@ class ThreeFingersSwipeListener {
                 if (distance >= ((float) mThreeGestureThreshold)) {
                     changeThreeGestureState(THREE_GESTURE_STATE_DETECTED_TRUE);
                     mCallbacks.onSwipeThreeFingers();
+                } else if (distance <= -((float) mThreeGestureThreshold)) {
+                    changeThreeGestureState(THREE_GESTURE_STATE_DETECTED_TRUE);
+                    mCallbacks.onSwipeUpThreeFingers();
                 }
             }
         }
@@ -234,5 +237,7 @@ class ThreeFingersSwipeListener {
 
     interface Callbacks {
         void onSwipeThreeFingers();
+
+        default void onSwipeUpThreeFingers() {}
     }
 }
