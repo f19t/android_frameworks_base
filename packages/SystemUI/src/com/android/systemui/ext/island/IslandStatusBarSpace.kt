@@ -65,6 +65,7 @@ object IslandStatusBarSpace {
         if (this.pillWidth == pillWidth && this.secondaryWidth == secondaryWidth) return
         this.pillWidth = pillWidth
         this.secondaryWidth = secondaryWidth
+        com.android.systemui.ext.statusbar.DuoStatusBarStore.setDualIslandActive(secondaryWidth > 0)
         space.get()?.let { apply(it) }
     }
 
