@@ -101,6 +101,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicInteger;
 
 /**
  * 广告拦截在系统里的部分：保存名单、标记和记录，决定应用能不能打开其他应用。找按钮、点击和拦摇一摇在应用自己的
@@ -246,8 +247,7 @@ public final class AdGuardController extends IAdGuardManager.Stub {
     /** uid 到正在询问的跳转，每个应用最多一个。 */
     private final Map<Integer, Ask> mAsks = new ConcurrentHashMap<>();
     private final Map<Integer, Refused> mRefused = new ConcurrentHashMap<>();
-    @GuardedBy("ActivityTaskManagerService.mGlobalLock")
-    private int mLastAskId;
+    private final AtomicInteger mLastAskId = new AtomicInteger();
 
     //=================================================================
     // 供各模块判断
@@ -269,7 +269,6 @@ public final class AdGuardController extends IAdGuardManager.Stub {
      *
      * @param needsResult 应用在等返回结果，拦下会让它收到“已取消”，所以不处理
      */
-    @GuardedBy("ActivityTaskManagerService.mGlobalLock")
     static boolean shouldAbortStart(int callingUid, int realCallingUid,
             @Nullable String callingPackage, @Nullable String callingFeatureId, Intent intent,
             @Nullable String resolvedType, ActivityInfo target, int userId, boolean needsResult) {
@@ -337,8 +336,7 @@ public final class AdGuardController extends IAdGuardManager.Stub {
     //=================================================================
     // 跳转
 
-    /** 在启动界面的流程中调用，不能加 mLock，也不能做慢的事情。 */
-    @GuardedBy("ActivityTaskManagerService.mGlobalLock")
+    /** 在持有 ActivityTaskManagerService.mGlobalLock 的启动界面流程中调用，不能加 mLock，也不能做慢的事情。 */
     private boolean abortStart(Snapshot app, int uid, String callingPackage,
             String callingFeatureId, Intent intent, String resolvedType, String target,
             int userId) {
@@ -372,7 +370,8 @@ public final class AdGuardController extends IAdGuardManager.Stub {
         if (sender == null) {
             return false;
         }
-        final Ask ask = new Ask(++mLastAskId, uid, app.key, target, new PendingIntent(sender), now);
+        final Ask ask = new Ask(mLastAskId.incrementAndGet(), uid, app.key, target,
+                new PendingIntent(sender), now);
         mAsks.put(uid, ask);
         mHandler.post(() -> showAsk(ask));
         return true;
