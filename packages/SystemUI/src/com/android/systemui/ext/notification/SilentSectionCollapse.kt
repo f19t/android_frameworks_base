@@ -24,6 +24,9 @@ import android.graphics.Typeface
 import android.graphics.drawable.Drawable
 import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.RippleDrawable
+import android.text.SpannableString
+import android.text.Spanned
+import android.text.style.ForegroundColorSpan
 import android.util.LruCache
 import android.util.TypedValue
 import android.view.Gravity
@@ -226,7 +229,6 @@ object SilentSectionCollapse {
         val clearBtn = header.findViewById<View>(R.id.btn_clear_all)
         val density = ctx.resources.displayMetrics.density
         val cardHeightPx = (54f * density).toInt()
-        val sideMarginPx = (16f * density).toInt()
         val innerPadPx = (14f * density).toInt()
         val cornerPx = 20f * density
         val textColor = NotificationStyle.textColor(ctx)
@@ -238,7 +240,7 @@ object SilentSectionCollapse {
             clearBtn.visibility = View.GONE
         }
 
-        header.setPadding(sideMarginPx, 0, sideMarginPx, 0)
+        header.setPadding(0, 0, 0, 0)
         val headerLp = header.layoutParams
         if (headerLp != null && headerLp.height != cardHeightPx) {
             headerLp.height = cardHeightPx
@@ -334,13 +336,9 @@ object SilentSectionCollapse {
         val label = header.findViewById<TextView>(R.id.header_label) ?: return
         val clearBtn = header.findViewById<View>(R.id.btn_clear_all)
         val textColor = NotificationStyle.textColor(ctx)
+        val accentColor = NotificationStyle.accentColor(ctx)
 
-        header.setPadding(
-            snap.originalPaddingLeft,
-            snap.originalPaddingTop,
-            snap.originalPaddingRight,
-            snap.originalPaddingBottom,
-        )
+        header.setPadding(0, 0, 0, 0)
         val headerLp = header.layoutParams
         if (headerLp != null && headerLp.height != snap.originalHeight) {
             headerLp.height = snap.originalHeight
@@ -361,14 +359,30 @@ object SilentSectionCollapse {
             snap.contentPaddingBottom,
         )
 
-        label.text =
-            "${ctx.getString(R.string.ext_silent_notifications_title)} · ${ctx.getString(R.string.ext_silent_notifications_collapse)}"
+        val titleText = ctx.getString(R.string.ext_silent_notifications_title)
+        val collapseText = ctx.getString(R.string.ext_silent_notifications_collapse)
+        val separator = " · "
+        val fullText = "$titleText$separator$collapseText"
+        val spannable =
+            SpannableString(fullText).apply {
+                val start = titleText.length + separator.length
+                setSpan(
+                    ForegroundColorSpan(accentColor),
+                    start,
+                    fullText.length,
+                    Spanned.SPAN_EXCLUSIVE_EXCLUSIVE,
+                )
+            }
+        label.text = spannable
         label.setTextColor(textColor)
         label.setTextSize(TypedValue.COMPLEX_UNIT_PX, snap.labelTextSizePx)
         label.typeface = snap.labelTypeface
 
         content.findViewById<View>(R.id.ext_silent_icon_strip)?.visibility = View.GONE
-        content.findViewById<View>(R.id.ext_silent_chevron)?.visibility = View.GONE
+        val chevron = ensureChevron(content, ctx, ctx.resources.displayMetrics.density)
+        chevron.setTextColor(accentColor)
+        chevron.rotation = 270f
+        chevron.visibility = View.VISIBLE
         if (clearBtn != null) {
             clearBtn.visibility = if (snap.desiredClearVisible) View.VISIBLE else View.GONE
         }
@@ -381,6 +395,7 @@ object SilentSectionCollapse {
             }
         content.setOnClickListener(collapseListener)
         label.setOnClickListener(collapseListener)
+        chevron.setOnClickListener(collapseListener)
 
         snap.mode = MODE_EXPANDED
         snap.lastCount = count

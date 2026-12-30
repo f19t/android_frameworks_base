@@ -133,7 +133,7 @@ public abstract class StackScrollerDecorView extends ExpandableView {
             mContentAnimating = animate;
             mContentVisible = visible;
             Consumer<Boolean> onAnimationEndedWrapper = (cancelled) -> {
-                onContentVisibilityAnimationEnd();
+                onSecondaryVisibilityAnimationEnd();
                 if (onAnimationEnded != null) {
                     onAnimationEnded.accept(cancelled);
                 }
@@ -176,7 +176,7 @@ public abstract class StackScrollerDecorView extends ExpandableView {
             mSecondaryAnimating = animate;
             mIsSecondaryVisible = visible;
             Consumer<Boolean> onAnimationEndedWrapper = (cancelled) -> {
-                onContentVisibilityAnimationEnd();
+                onSecondaryVisibilityAnimationEnd();
                 if (onAnimationEnded != null) {
                     onAnimationEnded.accept(cancelled);
                 }
@@ -193,8 +193,7 @@ public abstract class StackScrollerDecorView extends ExpandableView {
         mSecondaryAnimating = false;
         // If we were on screen, become GONE to avoid touches
         if (mSecondaryView == null) return;
-        if (getVisibility() != View.GONE
-                && mSecondaryView.getVisibility() != View.GONE
+        if (mSecondaryView.getVisibility() != View.GONE
                 && !mIsSecondaryVisible) {
             mSecondaryView.setVisibility(View.GONE);
         }
