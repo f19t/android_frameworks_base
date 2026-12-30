@@ -18,6 +18,8 @@ package com.android.systemui.ext.volume.ui
 
 import android.content.Intent
 import android.provider.Settings
+import androidx.compose.foundation.background
+import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement.spacedBy
 import androidx.compose.foundation.layout.Box
@@ -37,16 +39,24 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.android.compose.animation.Expandable
 import com.android.systemui.common.ui.compose.Icon
 import com.android.systemui.ext.ui.ExtColors
 import com.android.systemui.plugins.ActivityStarter
@@ -57,6 +67,9 @@ import com.android.systemui.statusbar.phone.SystemUIDialog
 import com.android.systemui.statusbar.phone.SystemUIDialogFactory
 import com.android.systemui.statusbar.phone.create
 import com.android.systemui.volume.appvolume.ui.viewmodel.AppVolumePanelViewModel
+import com.android.systemui.volume.panel.component.mediaoutput.ui.composable.MediaOutputComponent
+import com.android.systemui.volume.panel.component.mediaoutput.ui.viewmodel.DeviceIconViewModel
+import com.android.systemui.volume.panel.component.mediaoutput.ui.viewmodel.MediaOutputViewModel
 import com.android.systemui.volume.panel.component.volume.slider.ui.viewmodel.SliderState
 import com.android.systemui.volume.panel.component.volume.slider.ui.viewmodel.SliderViewModel
 import com.android.systemui.volume.panel.component.volume.ui.composable.VolumeSlidersComponent
@@ -139,7 +152,12 @@ private fun PanelComponent(
     modifier: Modifier,
 ) {
     if (!item.isVisible) return
-    val component = item.component as? ComposeVolumePanelUiComponent ?: return
+    val component = item.component
+    if (component is MediaOutputComponent) {
+        ExtMediaOutputRow(component.viewModel, modifier)
+        return
+    }
+    if (component !is ComposeVolumePanelUiComponent) return
     val colors = ExtColors.current
     MaterialTheme(
         colorScheme =
@@ -155,6 +173,95 @@ private fun PanelComponent(
             )
     ) {
         with(component) { scope.Content(modifier) }
+    }
+}
+
+@Composable
+private fun ExtMediaOutputRow(viewModel: MediaOutputViewModel, modifier: Modifier = Modifier) {
+    val connectedDevice by viewModel.connectedDeviceViewModel.collectAsStateWithLifecycle()
+    val deviceIcon by viewModel.deviceIconViewModel.collectAsStateWithLifecycle()
+    val enabled by viewModel.enabled.collectAsStateWithLifecycle()
+    val clickLabel = stringResource(R.string.volume_panel_enter_media_output_settings)
+    val colors = ExtColors.current
+
+    Expandable(
+        color = colors.fill,
+        shape = RoundedCornerShape(18.dp),
+        modifier =
+            modifier
+                .alpha(if (enabled) 1f else 0.4f)
+                .semantics {
+                    role = Role.Button
+                    liveRegion = LiveRegionMode.Polite
+                    if (enabled) {
+                        this.onClick(label = clickLabel) {
+                            viewModel.onBarClick(null)
+                            true
+                        }
+                    }
+                },
+        useModifierBasedImplementation = true,
+        defaultMinSize = false,
+        onClick =
+            if (enabled) {
+                { expandable -> viewModel.onBarClick(expandable) }
+            } else {
+                null
+            },
+        onClickLabel = clickLabel,
+    ) { _ ->
+        Row(
+            Modifier.fillMaxWidth()
+                .padding(start = 16.dp, end = 10.dp, top = 12.dp, bottom = 12.dp),
+            horizontalArrangement = spacedBy(12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            connectedDevice?.let { device ->
+                Column(Modifier.weight(1f), verticalArrangement = spacedBy(2.dp)) {
+                    Text(
+                        text = device.label.toString(),
+                        modifier = Modifier.basicMarquee(),
+                        color = colors.textSecondary,
+                        maxLines = 1,
+                        style =
+                            TextStyle(
+                                fontSize = 12.sp,
+                                lineHeight = 17.sp,
+                                fontWeight = FontWeight.Normal,
+                            ),
+                    )
+                    device.deviceName?.let { name ->
+                        Text(
+                            text = name.toString(),
+                            modifier = Modifier.basicMarquee(),
+                            color = colors.text,
+                            maxLines = 1,
+                            style =
+                                TextStyle(
+                                    fontSize = 15.sp,
+                                    lineHeight = 20.sp,
+                                    fontWeight = FontWeight.Medium,
+                                ),
+                        )
+                    }
+                }
+            } ?: Box(Modifier.weight(1f))
+            deviceIcon?.let { iconVm ->
+                val isPlaying = iconVm is DeviceIconViewModel.IsPlaying
+                Box(
+                    Modifier.size(40.dp)
+                        .clip(CircleShape)
+                        .background(if (isPlaying) colors.accent else Color.Transparent),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        icon = iconVm.icon,
+                        tint = if (isPlaying) Color.White else colors.accent,
+                        modifier = Modifier.size(24.dp),
+                    )
+                }
+            }
+        }
     }
 }
 

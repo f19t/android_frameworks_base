@@ -34,6 +34,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -128,8 +129,8 @@ fun BottomCard(title: String, onDismiss: () -> Unit, content: @Composable Column
     )
     Box(
         Modifier.fillMaxSize()
-            .windowInsetsPadding(WindowInsets.safeDrawing)
-            .padding(start = 12.dp, end = 12.dp, top = 12.dp, bottom = 28.dp),
+            .windowInsetsPadding(WindowInsets.safeDrawing.union(WindowInsets(bottom = 28.dp)))
+            .padding(start = 12.dp, end = 12.dp, top = 12.dp),
         contentAlignment = Alignment.BottomCenter,
     ) {
         Column(
