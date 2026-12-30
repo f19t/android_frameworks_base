@@ -75,6 +75,7 @@ class IslandWindow(
 
     /** 不等动画，立即移除。 */
     fun remove() {
+        IslandStatusBarSpace.setExpandedProgress(0f)
         val view = root ?: return
         root = null
         state.expanded = false
@@ -151,12 +152,13 @@ class IslandWindow(
         val hole = cutout?.boundingRectTop?.takeIf { !it.isEmpty && isCentered(it, bounds) }
         val pillHeight = (IslandDimens.PillHeight.value * density).roundToInt()
 
+        val minTopPx = (MIN_TOP_MARGIN_DP * density).roundToInt()
         state.anchorCenterX = hole?.centerX() ?: (bounds.width() / 2)
         // 开孔的范围通常从屏幕顶端算起，中心偏高，这里按状态栏的中线对齐
-        state.anchorCenterY = maxOf(statusBarHeight / 2, pillHeight / 2 + density.roundToInt())
+        state.anchorCenterY = maxOf(statusBarHeight / 2, pillHeight / 2 + minTopPx)
         state.cutoutWidth = hole?.width() ?: 0
         state.collapsedWindowHeight =
-            maxOf(statusBarHeight, state.anchorCenterY + pillHeight / 2 + density.roundToInt())
+            maxOf(statusBarHeight, state.anchorCenterY + pillHeight / 2 + minTopPx)
     }
 
     /** 只有靠近中间的开孔才能包进胶囊，角上的开孔当作没有。 */
@@ -304,6 +306,8 @@ class IslandWindow(
     private companion object {
         /** 胶囊与两侧时钟、图标之间的距离。 */
         const val EDGE_GAP_DP = 4f
+        /** 胶囊与屏幕顶部的最小安全边距，避免无开孔屏幕贴边。 */
+        const val MIN_TOP_MARGIN_DP = 4f
         /** 比收起和退场的动画长。 */
         const val CLEAN_UP_DELAY_MS = 1_000L
     }

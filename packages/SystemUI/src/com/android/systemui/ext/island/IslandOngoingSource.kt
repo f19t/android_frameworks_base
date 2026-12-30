@@ -53,7 +53,6 @@ import javax.inject.Inject
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
-import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withContext
 
@@ -114,6 +113,9 @@ constructor(
                 notificationChipsInteractor.allNotificationChips,
                 notificationChipsViewModel.chips,
             ) { models, chips ->
+                models to chips
+            }
+            .map { (models, chips) ->
                 val contents = chips.associate { it.notificationKey to it.content }
                 val eligible = models.filter { !it.isAppVisible && !it.isScreenShareNotification }
                 val (extModels, otherModels) =
@@ -137,11 +139,12 @@ constructor(
                     otherModels
                         .distinctBy { it.packageName }
                         .map { model -> Triple(model, entrySbn(model.key), 0) }
-                (extEntries + otherEntries).map { (model, sbn, _) ->
-                    liveItem(model, sbn, contents[model.key])
+                withContext(backgroundDispatcher) {
+                    (extEntries + otherEntries).map { (model, sbn, _) ->
+                        liveItem(model, sbn, contents[model.key])
+                    }
                 }
             }
-            .flowOn(backgroundDispatcher)
 
     private suspend fun callItem(call: OngoingCallModel.InCall): IslandItem {
         val sbn = entrySbn(call.notificationKey)
