@@ -245,6 +245,12 @@ constructor(
             } else {
                 null
             }
+        val acceptActionIndex =
+            if (model.packageName == EXT_ISLAND_PKG) {
+                notification?.extras?.getInt(EXTRA_EXT_ACCEPT_ACTION_INDEX, -1) ?: -1
+            } else {
+                -1
+            }
         val extStyle = extCategory?.let(::extStyleOf)
         return IslandItem(
             key = "live:${model.key}",
@@ -259,7 +265,7 @@ constructor(
             title = content.title?.toString()?.ifBlank { null } ?: model.appName,
             subtitle = content.text?.toString(),
             progress = progressOf(content),
-            actions = notification?.let { actionsOf(it) } ?: emptyList(),
+            actions = notification?.let { actionsOf(it, acceptActionIndex) } ?: emptyList(),
             onOpen = notification?.contentIntent?.let { intent -> { open(intent) } },
             onOpenFreeform = notification?.contentIntent?.let { intent ->
                 { com.android.wm.shell.ext.freeform.ExtFreeformBridge.openPendingIntentInFreeform(intent) }
@@ -296,13 +302,18 @@ constructor(
     }
 
     /** 要输入文字的按钮（例如回复）在岛上做不了，不显示。 */
-    private fun actionsOf(notification: Notification): List<IslandAction> =
+    private fun actionsOf(notification: Notification, acceptIndex: Int = -1): List<IslandAction> =
         notification.actions
             .orEmpty()
             .filter { it.actionIntent != null && it.remoteInputs.isNullOrEmpty() }
             .filter { !it.title.isNullOrBlank() }
             .take(MAX_ACTIONS)
-            .map { action -> IslandAction(action.title.toString()) { send(action.actionIntent) } }
+            .mapIndexed { index, action ->
+                val style =
+                    if (index == acceptIndex) IslandAction.Style.Accept
+                    else IslandAction.Style.Normal
+                IslandAction(action.title.toString(), style) { send(action.actionIntent) }
+            }
 
     private fun stopAction(stop: () -> Unit) =
         IslandAction(context.getString(R.string.ext_island_stop), IslandAction.Style.Reject, stop)
@@ -368,6 +379,7 @@ constructor(
         const val EXT_ISLAND_PKG = "org.f19t.island"
         const val EXTRA_EXT_CATEGORY = "org.f19t.island.CATEGORY"
         const val EXTRA_EXT_PRIORITY = "org.f19t.island.PRIORITY"
+        const val EXTRA_EXT_ACCEPT_ACTION_INDEX = "org.f19t.island.ACCEPT_ACTION_INDEX"
         const val MAX_EXT_ISLAND_CARDS = 3
     }
 }
