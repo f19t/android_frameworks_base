@@ -90,9 +90,6 @@ object NotificationFooterStyle {
         }
         return if (NotificationStyle.enabled) {
             historyBtn.visibility = View.GONE
-        if (footer is FooterView && !footer.isClearAllButtonVisible()) {
-            clearAllBtn.visibility = View.GONE
-        }
             true
         } else {
             false
