@@ -34,7 +34,8 @@ internal fun tileIconRes(spec: String): Int? =
         "airplane" -> R.drawable.ic_ext_tile_airplane
         "hotspot" -> R.drawable.ic_ext_tile_hotspot
         "dark", "inversion", "color_correction" -> R.drawable.ic_ext_tile_dark
-        "battery", "saver", "powershare", "reverse" -> R.drawable.ic_ext_tile_battery
+        "battery", "powershare", "reverse" -> R.drawable.ic_ext_tile_battery
+        "saver", "datasaver" -> R.drawable.ic_ext_tile_data_saver
         "night", "reading_mode" -> R.drawable.ic_ext_tile_night
         "screenrecord" -> R.drawable.ic_ext_record
         "location" -> R.drawable.ic_ext_tile_location

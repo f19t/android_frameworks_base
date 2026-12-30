@@ -27,9 +27,7 @@ import android.telephony.TelephonyDisplayInfo
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.android.internal.jank.InteractionJankMonitor
 import com.android.settingslib.wifi.WifiUtils
-import com.android.systemui.animation.DialogCuj
 import com.android.systemui.animation.DialogTransitionAnimator
 import com.android.systemui.animation.Expandable
 import com.android.systemui.coroutines.newTracingContext
@@ -193,15 +191,8 @@ constructor(
         currentDialog = dialog
         dialog.setOnDismissListener { if (currentDialog === dialog) currentDialog = null }
 
-        val transitionController =
-            expandable?.dialogTransitionController(
-                DialogCuj(InteractionJankMonitor.CUJ_SHADE_DIALOG_OPEN, "ext_wlan")
-            )
-        if (transitionController != null) {
-            dialogTransitionAnimator.show(dialog, transitionController)
-        } else {
-            dialog.show()
-        }
+        // EdgeToEdgeDialogDelegate 全屏 Compose 弹窗没有 View background，DialogTransitionAnimator 会抛异常
+        dialog.show()
         return true
     }
 
