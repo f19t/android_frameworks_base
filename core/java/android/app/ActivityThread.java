@@ -1499,6 +1499,7 @@ public final class ActivityThread extends ClientTransactionHandler
             BlankPass.init(coreSettings, config);
             AdGuard.init(coreSettings);
             android.location.VirtualLocation.init(coreSettings);
+            PushSpoof.init(coreSettings);
             setCoreSettings(coreSettings);
 
             // Register the app for tracing as early as possible

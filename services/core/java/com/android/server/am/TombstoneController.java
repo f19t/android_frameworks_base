@@ -36,6 +36,7 @@ import android.net.Uri;
 import android.os.Binder;
 import android.os.Environment;
 import android.os.Handler;
+import android.os.PowerExemptionManager;
 import android.os.Process;
 import android.os.SystemClock;
 import android.os.SystemProperties;
@@ -51,6 +52,7 @@ import com.android.internal.annotations.GuardedBy;
 import com.android.internal.os.BackgroundThread;
 import com.android.server.am.psc.Constants;
 import com.android.server.am.psc.ProcessRecordInternal;
+import com.android.server.notification.PushController;
 
 import org.json.JSONArray;
 import org.json.JSONException;
@@ -304,6 +306,9 @@ public final class TombstoneController extends ITombstoneManager.Stub {
         if (sActiveAudioUids.contains(uid)) {
             return POLICY_DEFAULT;
         }
+        if (PushController.isTemporarilyUnfrozen(uid)) {
+            return POLICY_DEFAULT;
+        }
         if (isFreeformExemptUid(uid)) {
             return POLICY_NEVER_FREEZE;
         }
@@ -350,6 +355,23 @@ public final class TombstoneController extends ITombstoneManager.Stub {
         }
         if (sUidTiers.get(uid2, TombstoneApp.TIER_DEFAULT) != TombstoneApp.TIER_STRICT) {
             return true;
+        }
+        // 已验签的小米推送服务（xmsf）拉起允许名单内应用时显式放行，并授予短时有界电源豁免。
+        if (PushController.XMSF_PACKAGE.equals(pkg1)) {
+            if (PushController.shouldAllowXmsfWakeup(uid1, pkg2, uid2)) {
+                if (PushController.shouldGrantTempAllowlist(uid2)) {
+                    am.tempAllowlistUidLocked(
+                            uid2,
+                            PushController.TEMP_UNFREEZE_DURATION_MS,
+                            PowerExemptionManager.REASON_PUSH_MESSAGING,
+                            "ext-push",
+                            PowerExemptionManager.TEMPORARY_ALLOW_LIST_TYPE_FOREGROUND_SERVICE_NOT_ALLOWED,
+                            uid1);
+                }
+                return true;
+            }
+            recordBlockedWakeup(uid2);
+            return false;
         }
         if (pkg1 != null && (HARD_EXEMPT_PACKAGES.contains(pkg1)
                 || Objects.equals(pkg1, sDefaultImePackage))) {

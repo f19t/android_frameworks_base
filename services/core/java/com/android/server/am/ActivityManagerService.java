@@ -523,6 +523,7 @@ import com.android.server.am.psc.UidRecordInternal;
 import com.android.server.appop.AppOpsService;
 import com.android.server.appop.BlankPassController;
 import com.android.server.location.VirtualLocationController;
+import com.android.server.notification.PushController;
 import com.android.server.compat.PlatformCompat;
 import com.android.server.contentcapture.ContentCaptureManagerInternal;
 import com.android.server.crashrecovery.CrashRecoveryHelper;
@@ -5486,15 +5487,19 @@ public class ActivityManagerService extends IActivityManager.Stub
                         getCommonServicesLocked(app.isolated),
                         // 隔离进程和 SDK 沙盒有自己的 uid，按所属的应用算。广告拦截只用于应用自己的进程。
                         AdGuardController.addAppSettings(app.uid,
-                                VirtualLocationController.addAppSettings(
+                                PushController.addAppSettings(
                                         Process.isSdkSandboxUid(app.uid)
                                                 ? Process.getAppUidForSdkSandboxUid(app.uid)
                                                 : app.info.uid,
-                                        BlankPassController.addAppSettings(
+                                        VirtualLocationController.addAppSettings(
                                                 Process.isSdkSandboxUid(app.uid)
                                                         ? Process.getAppUidForSdkSandboxUid(app.uid)
                                                         : app.info.uid,
-                                                mCoreSettingsObserver.getCoreSettings(app.userId)))),
+                                                BlankPassController.addAppSettings(
+                                                        Process.isSdkSandboxUid(app.uid)
+                                                                ? Process.getAppUidForSdkSandboxUid(app.uid)
+                                                                : app.info.uid,
+                                                        mCoreSettingsObserver.getCoreSettings(app.userId))))),
                         buildSerial,
                         autofillOptions,
                         contentCaptureOptions,
