@@ -1540,7 +1540,7 @@ public class QuickSettingsControllerImpl implements QuickSettingsController, Dum
 
     private float getEdgePosition() {
         // TODO: replace StackY with unified calculation
-        int headerTop = mBarState == KEYGUARD
+        float headerTop = mBarState == KEYGUARD
                 ? mQuickQsHeaderHeight
                 : NotificationHeaderStyle.reservedTopPaddingPx(mPanelView, mQuickQsHeaderHeight);
         return Math.max(headerTop * mAmbientState.getExpansionFraction(),
