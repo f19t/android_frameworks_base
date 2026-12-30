@@ -227,7 +227,7 @@ object NotificationHeaderStyle {
     }
 
     @JvmStatic
-    fun reservedTopPaddingPx(panelView: View, quickQsHeaderHeight: Int): Int {
+    fun reservedTopPaddingPx(panelView: View, quickQsHeaderHeight: Float): Float {
         if (!NotificationStyle.showUnifiedHeader) return quickQsHeaderHeight
         val density = panelView.resources.displayMetrics.density
         return quickQsHeaderHeight + (HEADER_RESERVED_DP * density).toInt()
@@ -240,7 +240,7 @@ object NotificationHeaderStyle {
         barState: Int,
         shadeExpansion: Float,
         qsExpansionFraction: Float,
-        quickQsHeaderHeight: Int,
+        quickQsHeaderHeight: Float,
     ) {
         val headerView = headerViewRef?.get()?.takeIf { it.isAttachedToWindow }
         val active =
@@ -259,8 +259,9 @@ object NotificationHeaderStyle {
                 }
             } else {
                 val lp = headerView.layoutParams as? ViewGroup.MarginLayoutParams
-                if (lp != null && lp.topMargin != quickQsHeaderHeight) {
-                    lp.topMargin = quickQsHeaderHeight
+                val topMargin = quickQsHeaderHeight.toInt()
+                if (lp != null && lp.topMargin != topMargin) {
+                    lp.topMargin = topMargin
                     headerView.layoutParams = lp
                 }
                 val expandAlpha = ((shadeExpansion - 0.1f) / 0.6f).coerceIn(0f, 1f)
