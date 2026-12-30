@@ -38,6 +38,7 @@ import androidx.dynamicanimation.animation.SpringForce
 import com.android.systemui.ext.ui.ExtColors
 import com.android.systemui.ext.ui.ExtHaptics
 import com.android.systemui.res.R
+import com.android.systemui.statusbar.notification.footer.ui.view.FooterView
 import com.android.systemui.statusbar.notification.row.FooterViewButton
 import java.util.WeakHashMap
 
@@ -89,6 +90,9 @@ object NotificationFooterStyle {
         }
         return if (NotificationStyle.enabled) {
             historyBtn.visibility = View.GONE
+        if (footer is FooterView && !footer.isClearAllButtonVisible()) {
+            clearAllBtn.visibility = View.GONE
+        }
             true
         } else {
             false
@@ -202,6 +206,9 @@ object NotificationFooterStyle {
         }
 
         historyBtn.visibility = View.GONE
+        if (footer is FooterView && !footer.isClearAllButtonVisible()) {
+            clearAllBtn.visibility = View.GONE
+        }
 
         stylePillButton(
             button = settingsBtn,

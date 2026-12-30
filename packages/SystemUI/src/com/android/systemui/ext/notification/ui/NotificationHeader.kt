@@ -48,6 +48,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.res.dimensionResource
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -107,7 +108,12 @@ private fun NotificationHeaderContent(onOpenSettings: () -> Unit) {
     }
 
     Box(
-        Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+        Modifier.fillMaxWidth()
+            .padding(
+                top = dimensionResource(R.dimen.overlay_qs_layout_vertical_padding),
+                start = dimensionResource(R.dimen.qs_horizontal_margin),
+                end = dimensionResource(R.dimen.qs_horizontal_margin),
+            ),
         contentAlignment = Alignment.TopCenter,
     ) {
         Row(
@@ -296,5 +302,5 @@ object NotificationHeaderStyle {
         }
     }
 
-    private const val HEADER_RESERVED_DP = 58f
+    private const val HEADER_RESERVED_DP = 74f
 }
