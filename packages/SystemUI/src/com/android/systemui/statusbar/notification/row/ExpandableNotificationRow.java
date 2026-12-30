@@ -4347,7 +4347,8 @@ public class ExpandableNotificationRow extends ActivatableNotificationView
     @Override
     float calculateMaxRadius() {
         if (com.android.systemui.ext.notification.NotificationStyle.getEnabled()
-                && (isPinned() || isHeadsUpAnimatingAway())) {
+                && ((mPinnedStatus != null && mPinnedStatus.isPinned())
+                        || isHeadsUpAnimatingAway())) {
             return com.android.systemui.ext.notification.NotificationStyle
                     .headsUpCornerRadiusPx(getContext());
         }
