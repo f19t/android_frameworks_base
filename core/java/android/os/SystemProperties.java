@@ -20,6 +20,7 @@ import android.annotation.NonNull;
 import android.annotation.Nullable;
 import android.annotation.SystemApi;
 import android.app.BlankPass;
+import android.app.PushSpoof;
 import android.compat.annotation.UnsupportedAppUsage;
 import android.ravenwood.annotation.RavenwoodKeepWholeClass;
 import android.util.Log;
@@ -150,7 +151,9 @@ public class SystemProperties {
     public static String get(@NonNull String key) {
         if (TRACK_KEY_ACCESS) onKeyAccess(key);
         final String blank = BlankPass.getSystemProperty(key, "");
-        return blank != null ? blank : native_get(key);
+        if (blank != null) return blank;
+        final String push = PushSpoof.getSystemProperty(key, "");
+        return push != null ? push : native_get(key);
     }
 
     /**
@@ -167,7 +170,9 @@ public class SystemProperties {
     public static String get(@NonNull String key, @Nullable String def) {
         if (TRACK_KEY_ACCESS) onKeyAccess(key);
         final String blank = BlankPass.getSystemProperty(key, def);
-        return blank != null ? blank : native_get(key, def);
+        if (blank != null) return blank;
+        final String push = PushSpoof.getSystemProperty(key, def);
+        return push != null ? push : native_get(key, def);
     }
 
     /**
@@ -182,6 +187,9 @@ public class SystemProperties {
     @SystemApi
     public static int getInt(@NonNull String key, int def) {
         if (TRACK_KEY_ACCESS) onKeyAccess(key);
+        if (PushSpoof.hasSystemPropertyInt(key)) {
+            return PushSpoof.getSystemPropertyInt(key, def);
+        }
         return native_get_int(key, def);
     }
 

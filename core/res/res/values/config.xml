@@ -8074,4 +8074,8 @@
 
     <!-- Whether to explicitly disable the Video capability over IWLAN when Wi-Fi Calling is turned off. -->
     <bool name="config_disable_video_capability_when_wfc_off">false</bool>
+
+    <!-- Expected SHA-256 certificate fingerprint (64 hex chars, no colons) for system com.xiaomi.xmsf.
+         Kept empty in the public fork (fail-closed); injected via private overlay when enabled. -->
+    <string name="config_ext_push_xmsf_cert_sha256" translatable="false"></string>
 </resources>

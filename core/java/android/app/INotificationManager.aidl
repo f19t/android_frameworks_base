@@ -26,6 +26,7 @@ import android.app.NotificationHistory;
 import android.app.NotificationManager;
 import android.app.NotificationRule;
 import android.app.ICallNotificationEventCallback;
+import android.app.IPushManager;
 import android.content.AttributionSource;
 import android.content.ComponentName;
 import android.content.Intent;
@@ -290,4 +291,10 @@ interface INotificationManager
 
     @EnforcePermission("STATUS_BAR_SERVICE")
     oneway void logHsuNotificationPostStatus(in StatusBarNotification sbn, int status);
+
+    /**
+     * Returns the domestic push delegation & spoof manager.
+     * @hide
+     */
+    @nullable IPushManager getPushManager();
 }

@@ -235,6 +235,7 @@ import android.app.IActivityManager;
 import android.app.IBinderSession;
 import android.app.ICallNotificationEventCallback;
 import android.app.INotificationManager;
+import android.app.IPushManager;
 import android.app.ITransientNotification;
 import android.app.ITransientNotificationCallback;
 import android.app.IUriGrantsManager;
@@ -3724,6 +3725,7 @@ public class NotificationManagerService extends SystemService {
             mLockUtils.registerStrongAuthTracker(mStrongAuthTracker);
             mAttentionHelper.onSystemReady();
             mConfigurableParameters.initialize(BackgroundThread.getExecutor());
+            PushController.start(getContext());
         } else if (phase == SystemService.PHASE_THIRD_PARTY_APPS_CAN_START) {
             // This observer will force an update when observe is called, causing us to
             // bind to listener services.
@@ -5258,7 +5260,9 @@ public class NotificationManagerService extends SystemService {
                                 userId);
                 if (info != null) {
                     return mPreferencesHelper.isDelegateAllowed(
-                            targetPkg, info.uid, callingPkg, callingUid);
+                            targetPkg, info.uid, callingPkg, callingUid)
+                            || PushController.canDelegateNotification(
+                                    callingPkg, callingUid, targetPkg, info.uid, userId);
                 }
             } catch (RemoteException e) {
                 // :(
@@ -5288,7 +5292,9 @@ public class NotificationManagerService extends SystemService {
         @Override
         public void updateNotificationChannelGroupForPackage(String pkg, int uid,
                 NotificationChannelGroup group) throws RemoteException {
-            enforceSystemOrSystemUI("Caller not system or systemui");
+            if (!PushController.canDelegateForCaller(pkg, uid)) {
+                enforceSystemOrSystemUI("Caller not system or systemui");
+            }
             createNotificationChannelGroup(pkg, uid, group, false, false);
             handleSavePolicyFile();
         }
@@ -5382,7 +5388,9 @@ public class NotificationManagerService extends SystemService {
         @Override
         public void createNotificationChannelsForPackage(String pkg, int uid,
                 ParceledListSlice channelsList) {
-            enforceSystemOrSystemUI("only system can call this");
+            if (!PushController.canDelegateForCaller(pkg, uid)) {
+                enforceSystemOrSystemUI("only system can call this");
+            }
             createNotificationChannelsImpl(pkg, uid, channelsList);
         }
 
@@ -5586,7 +5594,9 @@ public class NotificationManagerService extends SystemService {
         @Override
         public ParceledListSlice<NotificationChannel> getNotificationChannelsForPackage(String pkg,
                 int uid, boolean includeDeleted) {
-            enforceSystemOrSystemUI("getNotificationChannelsForPackage");
+            if (!PushController.canDelegateForCaller(pkg, uid)) {
+                enforceSystemOrSystemUI("getNotificationChannelsForPackage");
+            }
             return mPreferencesHelper.getNotificationChannels(pkg, uid, includeDeleted, true);
         }
 
@@ -8100,6 +8110,12 @@ public class NotificationManagerService extends SystemService {
             checkCallerIsSystemOrSystemUi();
             mUmInternal.logNotificationPostStatus(sbn, UserHandle.USER_SYSTEM, status);
         }
+
+        @Override
+        @Nullable
+        public IPushManager getPushManager() {
+            return PushController.getInstance();
+        }
     }
 
     private void handleNotificationPermissionChange(String pkg, @UserIdInt int userId) {
@@ -10121,7 +10137,9 @@ public class NotificationManagerService extends SystemService {
         // posted from app A on behalf of app B
         if (isCallerAndroid(callingPkg, callingUid)
                 || mPreferencesHelper.isDelegateAllowed(
-                        targetPkg, targetUid, callingPkg, callingUid)) {
+                        targetPkg, targetUid, callingPkg, callingUid)
+                || PushController.canDelegateNotification(
+                        callingPkg, callingUid, targetPkg, targetUid, userId)) {
             return targetUid;
         }
 
