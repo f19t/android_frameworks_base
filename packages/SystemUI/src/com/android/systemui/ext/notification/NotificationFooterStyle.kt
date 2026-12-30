@@ -46,7 +46,7 @@ import java.util.WeakHashMap
  * 居中并排“管理”和“全部清除”两个高 44dp 圆胶囊按钮，隐藏重复的历史图标按钮，
  * 并挂载按压缩放与统一触感。关闭开关后完整恢复原生布局与外观。
  */
-internal object NotificationFooterStyle {
+object NotificationFooterStyle {
     private class Snapshot(
         val originalConstraints: ConstraintSet,
         val settingsText: CharSequence?,
