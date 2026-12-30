@@ -293,9 +293,10 @@ public abstract class WMShellModule {
             DisplayController displayController,
             DisplayImeController displayImeController,
             Transitions transitions,
-            Optional<SplitScreenController> splitScreenController,
             @ShellMainThread ShellExecutor mainExecutor,
             @ShellMainThread Handler mainHandler) {
+        // SplitScreenController 由 ExtFreeformWindowDecorViewModel.setSplitScreenController
+        // 延迟注入，避免 WindowDecorViewModel <-> SplitScreenController 的 Dagger 依赖环。
         return new ExtFreeformController(
                 context,
                 shellInit,
@@ -303,7 +304,7 @@ public abstract class WMShellModule {
                 displayController,
                 displayImeController,
                 transitions,
-                splitScreenController,
+                Optional.empty(),
                 mainExecutor,
                 mainHandler);
     }
