@@ -64,6 +64,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.util.lerp
 import com.android.systemui.ext.island.IslandColors
 import com.android.systemui.ext.island.IslandItem
+import com.android.systemui.ext.island.IslandStatusBarSpace
 import com.android.systemui.ext.ui.ExtHaptics
 import com.android.systemui.ext.ui.ExtMotion
 import com.android.systemui.ext.ui.extPressScale
@@ -139,6 +140,11 @@ fun Island(
         )
         settled(show, wantExpanded)
     }
+    LaunchedEffect(Unit) {
+        snapshotFlow { expand.value }
+            .distinctUntilChanged()
+            .collect { IslandStatusBarSpace.setExpandedProgress(it) }
+    }
 
     val gap =
         with(density) {
@@ -205,6 +211,7 @@ fun Island(
                         onExpandedChange(false)
                     },
                     canOpen = primary.onOpen != null,
+                    hasCutout = state.cutoutWidth > 0,
                     expanded = state.expanded,
                     onDismiss = {
                         ExtHaptics.thresholdCancel(view)
@@ -338,6 +345,7 @@ private fun PrimarySurface(
     onClick: () -> Unit,
     onOpen: () -> Unit,
     canOpen: Boolean,
+    hasCutout: Boolean,
     expanded: Boolean,
     onDismiss: () -> Unit,
 ) {
@@ -373,7 +381,11 @@ private fun PrimarySurface(
             Box(
                 Modifier.fillMaxWidth()
                     .graphicsLayer { alpha = ((expand() - 0.3f) / 0.7f).coerceIn(0f, 1f) }
-                    .padding(top = IslandDimens.CutoutInset - IslandDimens.CardPadding)
+                    .padding(
+                        top =
+                            if (hasCutout) IslandDimens.CutoutInset - IslandDimens.CardPadding
+                            else 0.dp
+                    )
             ) {
                 if (expanded || expand() > 0f) CardContent(item, running = expanded)
             }

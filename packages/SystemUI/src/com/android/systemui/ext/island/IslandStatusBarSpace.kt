@@ -69,6 +69,14 @@ object IslandStatusBarSpace {
         space.get()?.let { apply(it) }
     }
 
+    /** 岛展开时同步淡出状态栏内容，避免时钟和图标透在展开卡片后方。 */
+    fun setExpandedProgress(progress: Float) {
+        val bar = statusBarView() ?: return
+        val alpha = (1f - progress * 2.5f).coerceIn(0f, 1f)
+        bar.findViewById<View>(R.id.status_bar_contents)?.transitionAlpha = alpha
+        bar.findViewById<View>(R.id.centered_area)?.transitionAlpha = alpha
+    }
+
     /** 主屏幕的状态栏，用来接收从胶囊上开始的下拉手势。 */
     fun statusBarView(): View? = space.get()?.let { view ->
         generateSequence(view.parent) { it.parent }
