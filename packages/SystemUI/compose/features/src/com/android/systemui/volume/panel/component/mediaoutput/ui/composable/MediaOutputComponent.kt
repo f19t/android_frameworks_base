@@ -81,7 +81,7 @@ import platform.test.motion.compose.values.MotionTestValueKey
 import platform.test.motion.compose.values.motionTestValues
 
 @VolumePanelScope
-class MediaOutputComponent @Inject constructor(private val viewModel: MediaOutputViewModel) :
+class MediaOutputComponent @Inject constructor(val viewModel: MediaOutputViewModel) :
     ComposeVolumePanelUiComponent {
 
     @Composable
