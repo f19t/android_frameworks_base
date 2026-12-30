@@ -18,6 +18,7 @@ package com.android.systemui.screenshot
 
 import android.app.ActivityOptions
 import android.app.ExitTransitionCoordinator
+import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
 import android.os.Bundle
@@ -82,7 +83,7 @@ constructor(
         overrideTransition: Boolean,
         options: ActivityOptions?,
         transitionCoordinator: ExitTransitionCoordinator?,
-    ) {
+    ): Boolean {
         activityManagerWrapper.closeSystemWindows(CentralSurfaces.SYSTEM_DIALOG_REASON_SCREENSHOT)
         screenshotProxy.dismissKeyguard()
         var transitionOptions: ActivityOptions? = null
@@ -91,12 +92,23 @@ constructor(
             transitionOptions = options
         }
 
-        if (user == myUserHandle()) {
-            withContext(mainDispatcher) {
-                context.startActivity(intent, transitionOptions?.toBundle())
+        val launched =
+            if (user == myUserHandle()) {
+                withContext(mainDispatcher) {
+                    try {
+                        context.startActivity(intent, transitionOptions?.toBundle())
+                        true
+                    } catch (e: ActivityNotFoundException) {
+                        Log.e(TAG, "No activity found for screenshot intent: $intent", e)
+                        false
+                    }
+                }
+            } else {
+                launchCrossProfileIntent(user, intent, transitionOptions?.toBundle())
             }
-        } else {
-            launchCrossProfileIntent(user, intent, transitionOptions?.toBundle())
+
+        if (!launched) {
+            return false
         }
 
         if (overrideTransition) {
@@ -108,6 +120,7 @@ constructor(
                 Log.e(TAG, "Error overriding screenshot app transition", e)
             }
         }
+        return true
     }
 
     private fun getCrossProfileConnector(user: UserHandle): ServiceConnector<ICrossProfileService> =
@@ -123,15 +136,23 @@ constructor(
         user: UserHandle,
         intent: Intent,
         bundle: Bundle?,
-    ) {
+    ): Boolean {
         val connector = getCrossProfileConnector(user)
-        val completion = CompletableDeferred<Unit>()
+        val completion = CompletableDeferred<Boolean>()
         connector.post {
             intent.collectExtraIntentKeys()
-            it.launchIntent(intent, bundle)
-            completion.complete(Unit)
+            try {
+                it.launchIntent(intent, bundle)
+                completion.complete(true)
+            } catch (e: ActivityNotFoundException) {
+                Log.e(TAG, "No activity found for cross-profile screenshot intent: $intent", e)
+                completion.complete(false)
+            } catch (e: RemoteException) {
+                Log.e(TAG, "Failed to launch cross-profile screenshot intent: $intent", e)
+                completion.complete(false)
+            }
         }
-        completion.await()
+        return completion.await()
     }
 }
 

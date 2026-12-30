@@ -26,6 +26,8 @@ import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import android.os.Handler
+import android.os.Looper
 import android.os.PersistableBundle
 import android.os.UserHandle
 import android.util.Log
@@ -66,13 +68,25 @@ constructor(
         viewProxy.fadeForSharedTransition()
         val windowTransition = createWindowTransition()
         applicationScope.launch("$TAG#launchIntentAsync") {
-            intentExecutor.launchIntent(
-                intent,
-                user,
-                overrideTransition,
-                windowTransition.first,
-                windowTransition.second,
-            )
+            val launched =
+                intentExecutor.launchIntent(
+                    intent,
+                    user,
+                    overrideTransition,
+                    windowTransition.first,
+                    windowTransition.second,
+                )
+            if (!launched) {
+                val reset = {
+                    isPendingSharedTransition = false
+                    finishDismiss.invoke()
+                }
+                if (Looper.myLooper() == Looper.getMainLooper()) {
+                    reset()
+                } else {
+                    Handler(Looper.getMainLooper()).post { reset() }
+                }
+            }
         }
     }
 
