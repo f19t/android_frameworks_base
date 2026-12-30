@@ -16,7 +16,10 @@
 
 package com.android.systemui.ext.controlcenter.ui
 
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement.spacedBy
@@ -28,6 +31,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -44,9 +48,11 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.android.systemui.brightness.domain.model.GammaBrightness
@@ -74,24 +80,20 @@ internal fun DynamicSunIcon(
     autoMode: Boolean,
     covered: Boolean,
     showAutoBadge: Boolean = true,
+    size: Dp = 34.dp,
     modifier: Modifier = Modifier,
 ) {
     val colors = ExtColors.current
     val badgeBg by
         animateColorAsState(
-            when {
-                autoMode && covered -> Color.White
-                autoMode -> colors.accent
-                covered -> Color.White.copy(alpha = 0.28f)
-                else -> colors.iconOff
-            },
+            if (covered) Color.White else colors.accent,
             ExtMotion.fade(),
             label = "sun_auto_badge_bg",
         )
-    val badgeText = if (autoMode && covered) colors.accent else Color.White
+    val badgeText = if (covered) colors.accent else Color.White
 
-    Box(modifier.size(34.dp)) {
-        Canvas(Modifier.size(30.dp).align(Alignment.Center)) {
+    Box(modifier.size(size), contentAlignment = Alignment.Center) {
+        Canvas(Modifier.size(size - 4.dp)) {
             val p = progress().coerceIn(0f, 1f)
             val strokePx = 1.8.dp.toPx()
             val centerR = (3.0f + 1.2f * p).dp.toPx()
@@ -120,12 +122,14 @@ internal fun DynamicSunIcon(
                 }
             }
         }
-        if (showAutoBadge) {
+        AnimatedVisibility(
+            visible = showAutoBadge && autoMode,
+            enter = fadeIn(ExtMotion.fade()),
+            exit = fadeOut(ExtMotion.fade()),
+            modifier = Modifier.align(Alignment.BottomEnd),
+        ) {
             Box(
-                Modifier.align(Alignment.BottomEnd)
-                    .size(15.dp)
-                    .clip(CircleShape)
-                    .background(badgeBg),
+                Modifier.size(15.dp).clip(CircleShape).background(badgeBg),
                 contentAlignment = Alignment.Center,
             ) {
                 Text(
@@ -211,6 +215,7 @@ internal fun ControlCenterBrightnessSheet(
                 autoMode = viewModel.autoMode,
                 covered = false,
                 showAutoBadge = false,
+                size = 28.dp,
             )
             SheetFlatSlider(
                 value = rawFraction,
@@ -237,12 +242,11 @@ internal fun ControlCenterBrightnessSheet(
                     viewModel.onIconClick()
                 },
                 icon = { tint ->
-                    DynamicSunIcon(
+                    Icon(
+                        painterResource(R.drawable.ic_ext_sun),
+                        contentDescription = null,
+                        modifier = Modifier.size(20.dp),
                         tint = tint,
-                        progress = { if (viewModel.autoMode) 0.85f else 0.25f },
-                        autoMode = viewModel.autoMode,
-                        covered = false,
-                        showAutoBadge = true,
                     )
                 },
                 trailing = {

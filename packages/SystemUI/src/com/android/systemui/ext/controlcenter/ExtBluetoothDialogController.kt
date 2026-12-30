@@ -25,9 +25,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.android.internal.jank.InteractionJankMonitor
 import com.android.settingslib.volume.domain.interactor.AudioModeInteractor
-import com.android.systemui.animation.DialogCuj
 import com.android.systemui.animation.DialogTransitionAnimator
 import com.android.systemui.animation.Expandable
 import com.android.systemui.bluetooth.qsdialog.BluetoothDeviceMetadataInteractor
@@ -147,15 +145,8 @@ constructor(
         currentDialog = dialog
         dialog.setOnDismissListener { if (currentDialog === dialog) currentDialog = null }
 
-        val controller =
-            expandable?.dialogTransitionController(
-                DialogCuj(InteractionJankMonitor.CUJ_SHADE_DIALOG_OPEN, "ext_bluetooth")
-            )
-        if (controller != null) {
-            dialogTransitionAnimator.show(dialog, controller)
-        } else {
-            dialog.show()
-        }
+        // EdgeToEdgeDialogDelegate 全屏 Compose 弹窗没有 View background，DialogTransitionAnimator 会抛异常
+        dialog.show()
         return true
     }
 
