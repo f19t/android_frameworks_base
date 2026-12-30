@@ -946,6 +946,12 @@ public class LocationProviderManager extends
             return Math.max(1000L, Math.min(60_000L, getRequest().getIntervalMillis()));
         }
 
+        void syncVirtualTick() {
+            synchronized (mMultiplexerLock) {
+                syncVirtualTickLocked();
+            }
+        }
+
         @GuardedBy("mMultiplexerLock")
         void syncVirtualTickLocked() {
             if (isActive() && shouldRunVirtualTickLocked()) {
@@ -2234,7 +2240,7 @@ public class LocationProviderManager extends
     private final Runnable mVirtualLocationListener = () -> FgThread.getHandler().post(() ->
             updateRegistrations(registration -> {
                 if (registration instanceof LocationRegistration lr) {
-                    lr.syncVirtualTickLocked();
+                    lr.syncVirtualTick();
                 }
                 return false;
             }));
