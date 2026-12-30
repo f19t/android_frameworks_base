@@ -17,64 +17,64 @@
 
 <resources>
     <!-- Material next state on color-->
-    <color name="settingslib_state_on_color">@android:color/system_accent1_700</color>
+    <color name="settingslib_state_on_color">@color/settingslib_materialColorPrimaryContainer</color>
 
     <!-- Material next state off color-->
-    <color name="settingslib_state_off_color">@android:color/system_accent1_700</color>
+    <color name="settingslib_state_off_color">@color/settingslib_materialColorPrimaryContainer</color>
 
     <!-- Material next thumb disable color-->
     <color name="settingslib_thumb_disabled_color">@color/settingslib_thumb_off_color</color>
 
-    <!-- Material next thumb off color-->
-    <color name="settingslib_thumb_on_color">@android:color/system_accent1_800</color>
+    <!-- Material next thumb on color-->
+    <color name="settingslib_thumb_on_color">@color/settingslib_materialColorOnPrimary</color>
 
     <!-- Material next thumb off color-->
-    <color name="settingslib_thumb_off_color">@android:color/system_neutral2_400</color>
+    <color name="settingslib_thumb_off_color">@color/settingslib_materialColorOutline</color>
 
     <!-- Material next track on color-->
-    <color name="settingslib_track_on_color">@android:color/system_accent1_200</color>
+    <color name="settingslib_track_on_color">@color/settingslib_materialColorPrimary</color>
 
     <!-- Material next track off color-->
-    <color name="settingslib_track_off_color">@android:color/system_surface_container_highest_dark
-    </color>
+    <color name="settingslib_track_off_color">@color/settingslib_materialColorSurfaceContainerHighest</color>
 
     <!--Deprecated. After sdk 35 don't use it. using materialColorOnSurface-->
-    <color name="settingslib_text_color_primary_device_default">@android:color/system_on_surface_dark</color>
+    <color name="settingslib_text_color_primary_device_default">@color/settingslib_materialColorOnSurface</color>
     <!--Deprecated. After sdk 35 don't use it. using materialColorOnSurfaceVariant-->
-    <color name="settingslib_text_color_secondary_device_default">@android:color/system_on_surface_variant_dark</color>
+    <color name="settingslib_text_color_secondary_device_default">@color/settingslib_materialColorOnSurfaceVariant</color>
 
-    <color name="settingslib_materialColorPrimary">@android:color/system_primary_dark</color>
-    <color name="settingslib_materialColorOnPrimary">@android:color/system_on_primary_dark</color>
-    <color name="settingslib_materialColorPrimaryContainer">@android:color/system_primary_container_dark</color>
-    <color name="settingslib_materialColorOnPrimaryContainer">@android:color/system_on_primary_container_dark</color>
-    <color name="settingslib_materialColorPrimaryInverse">@android:color/system_primary_light</color>
-    <color name="settingslib_materialColorSecondary">@android:color/system_secondary_dark</color>
-    <color name="settingslib_materialColorOnSecondary">@android:color/system_on_secondary_dark</color>
-    <color name="settingslib_materialColorSecondaryContainer">@android:color/system_secondary_container_dark</color>
-    <color name="settingslib_materialColorOnSecondaryContainer">@android:color/system_on_secondary_container_dark</color>
-    <color name="settingslib_materialColorTertiary">@android:color/system_tertiary_dark</color>
-    <color name="settingslib_materialColorOnTertiary">@android:color/system_on_tertiary_dark</color>
-    <color name="settingslib_materialColorTertiaryContainer">@android:color/system_tertiary_container_dark</color>
-    <color name="settingslib_materialColorOnTertiaryContainer">@android:color/system_on_tertiary_container_dark</color>
-    <color name="settingslib_materialColorError">@android:color/system_error_dark</color>
-    <color name="settingslib_materialColorOnError">@android:color/system_on_error_dark</color>
-    <color name="settingslib_materialColorErrorContainer">@android:color/system_error_container_dark</color>
-    <color name="settingslib_materialColorOnErrorContainer">@android:color/system_on_error_container_dark</color>
-    <color name="settingslib_materialColorOutline">@android:color/system_outline_dark</color>
-    <color name="settingslib_materialColorOutlineVariant">@android:color/system_outline_variant_dark</color>
-    <color name="settingslib_materialColorBackground">@android:color/system_background_dark</color>
-    <color name="settingslib_materialColorOnBackground">@android:color/system_on_background_dark</color>
-    <color name="settingslib_materialColorSurface">@android:color/system_surface_dark</color>
-    <color name="settingslib_materialColorOnSurface">@android:color/system_on_surface_dark</color>
-    <color name="settingslib_materialColorSurfaceVariant">@android:color/system_surface_variant_dark</color>
-    <color name="settingslib_materialColorOnSurfaceVariant">@android:color/system_on_surface_variant_dark</color>
-    <color name="settingslib_materialColorSurfaceInverse">@android:color/system_surface_light</color>
-    <color name="settingslib_materialColorOnSurfaceInverse">@android:color/system_on_surface_light</color>
-    <color name="settingslib_materialColorSurfaceBright">@android:color/system_surface_bright_dark</color>
-    <color name="settingslib_materialColorSurfaceDim">@android:color/system_surface_dim_dark</color>
-    <color name="settingslib_materialColorSurfaceContainer">@android:color/system_surface_container_dark</color>
-    <color name="settingslib_materialColorSurfaceContainerLow">@android:color/system_surface_container_low_dark</color>
-    <color name="settingslib_materialColorSurfaceContainerLowest">@android:color/system_surface_container_lowest_dark</color>
-    <color name="settingslib_materialColorSurfaceContainerHigh">@android:color/system_surface_container_high_dark</color>
-    <color name="settingslib_materialColorSurfaceContainerHighest">@android:color/system_surface_container_highest_dark</color>
+    <!-- Neutral palette aligned with ExtSpaPalette / docs/视觉规范.md -->
+    <color name="settingslib_materialColorPrimary">#FF86B1FF</color>
+    <color name="settingslib_materialColorOnPrimary">#FF0A0B0D</color>
+    <color name="settingslib_materialColorPrimaryContainer">#FF162238</color>
+    <color name="settingslib_materialColorOnPrimaryContainer">#FF86B1FF</color>
+    <color name="settingslib_materialColorPrimaryInverse">#FF1761E0</color>
+    <color name="settingslib_materialColorSecondary">#FFA2A8B3</color>
+    <color name="settingslib_materialColorOnSecondary">#FF0A0B0D</color>
+    <color name="settingslib_materialColorSecondaryContainer">#FF34383F</color>
+    <color name="settingslib_materialColorOnSecondaryContainer">#FFF1F2F5</color>
+    <color name="settingslib_materialColorTertiary">#FF86B1FF</color>
+    <color name="settingslib_materialColorOnTertiary">#FF0A0B0D</color>
+    <color name="settingslib_materialColorTertiaryContainer">#FF162238</color>
+    <color name="settingslib_materialColorOnTertiaryContainer">#FFF1F2F5</color>
+    <color name="settingslib_materialColorError">#FFD23A31</color>
+    <color name="settingslib_materialColorOnError">#FF0A0B0D</color>
+    <color name="settingslib_materialColorErrorContainer">#FF4A1917</color>
+    <color name="settingslib_materialColorOnErrorContainer">#FFFF8C83</color>
+    <color name="settingslib_materialColorOutline">#FF4B505A</color>
+    <color name="settingslib_materialColorOutlineVariant">#1FFFFFFF</color>
+    <color name="settingslib_materialColorBackground">#FF0A0B0D</color>
+    <color name="settingslib_materialColorOnBackground">#FFF1F2F5</color>
+    <color name="settingslib_materialColorSurface">#FF0A0B0D</color>
+    <color name="settingslib_materialColorOnSurface">#FFF1F2F5</color>
+    <color name="settingslib_materialColorSurfaceVariant">#FF24272C</color>
+    <color name="settingslib_materialColorOnSurfaceVariant">#FFA2A8B3</color>
+    <color name="settingslib_materialColorSurfaceInverse">#FFF2F3F6</color>
+    <color name="settingslib_materialColorOnSurfaceInverse">#FF15171B</color>
+    <color name="settingslib_materialColorSurfaceBright">#FF1A1C20</color>
+    <color name="settingslib_materialColorSurfaceDim">#FF0A0B0D</color>
+    <color name="settingslib_materialColorSurfaceContainer">#FF0A0B0D</color>
+    <color name="settingslib_materialColorSurfaceContainerLow">#FF1A1C20</color>
+    <color name="settingslib_materialColorSurfaceContainerLowest">#FF0A0B0D</color>
+    <color name="settingslib_materialColorSurfaceContainerHigh">#FF24272C</color>
+    <color name="settingslib_materialColorSurfaceContainerHighest">#FF34383F</color>
 </resources>
