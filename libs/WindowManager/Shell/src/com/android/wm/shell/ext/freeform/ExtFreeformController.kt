@@ -112,6 +112,9 @@ class ExtFreeformController(
 
     // ==================== 生命周期 ====================
 
+    private fun cloneLeash(sc: SurfaceControl): SurfaceControl =
+        SurfaceControl().apply { copyFrom(sc, "ExtFreeform") }
+
     fun onTaskOpening(
         taskInfo: RunningTaskInfo,
         leash: SurfaceControl,
@@ -121,10 +124,15 @@ class ExtFreeformController(
         val existing = tasks[taskInfo.taskId]
         if (existing != null) {
             existing.taskInfo = taskInfo
-            existing.leash = leash
-            syncOrientationAndBounds(existing, startT)
-            applyGeometry(startT, existing, leash)
-            applyGeometry(finishT, existing, leash)
+            if (!existing.leash.isValid || (leash.isValid && !leash.isSameSurface(existing.leash))) {
+                if (existing.leash.isValid) existing.leash.release()
+                existing.leash = if (leash.isValid) cloneLeash(leash) else SurfaceControl()
+            }
+            syncOrientationAndBounds(existing)
+            if (existing.leash.isValid) {
+                applyGeometry(startT, existing, existing.leash)
+                applyGeometry(finishT, existing, existing.leash)
+            }
             return
         }
 
@@ -134,7 +142,8 @@ class ExtFreeformController(
             demoteExistingNormalWindow(excludingTaskId = taskInfo.taskId)
         }
 
-        val state = ExtFreeformTaskState(taskInfo = taskInfo, leash = leash)
+        val ownedLeash = if (leash.isValid) cloneLeash(leash) else SurfaceControl()
+        val state = ExtFreeformTaskState(taskInfo = taskInfo, leash = ownedLeash)
         computeInitialGeometry(state)
         if (isPendingMini) {
             val startRect = pendingMiniStartRect
@@ -148,15 +157,19 @@ class ExtFreeformController(
             }
             tasks.put(state.taskId, state)
             ensureUiHelpers(state)
-            applyGeometry(startT, state, leash)
-            applyGeometry(finishT, state, leash)
+            if (state.leash.isValid) {
+                applyGeometry(startT, state, state.leash)
+                applyGeometry(finishT, state, state.leash)
+            }
             transitionToMini(state)
         } else {
             tasks.put(state.taskId, state)
             ensureUiHelpers(state)
             reportTombstoneState(state, ExtFreeformConfig.TOMBSTONE_STATE_VISIBLE)
-            applyGeometry(startT, state, leash)
-            applyGeometry(finishT, state, leash)
+            if (state.leash.isValid) {
+                applyGeometry(startT, state, state.leash)
+                applyGeometry(finishT, state, state.leash)
+            }
         }
     }
 
@@ -164,7 +177,7 @@ class ExtFreeformController(
         val state = tasks[taskInfo.taskId] ?: return
         state.taskInfo = taskInfo
         val t = SurfaceControl.Transaction()
-        syncOrientationAndBounds(state, t)
+        syncOrientationAndBounds(state)
         applyGeometry(t, state, state.leash)
         t.apply()
     }
@@ -178,6 +191,7 @@ class ExtFreeformController(
         decorations.remove(taskId)
         overlays[taskId]?.release()
         overlays.remove(taskId)
+        if (state.leash.isValid) state.leash.release()
         reportTombstoneState(state, ExtFreeformConfig.TOMBSTONE_STATE_NONE)
         compactMiniSlots()
     }
@@ -249,6 +263,81 @@ class ExtFreeformController(
         }
     }
 
+    private fun displayStableBounds(): Rect {
+        val layout = displayController.getDisplayLayout(Display.DEFAULT_DISPLAY)
+        val stable = Rect()
+        if (layout != null) {
+            layout.getStableBounds(stable)
+            if (!stable.isEmpty) return stable
+        }
+        val (rawW, rawH) = displaySize()
+        stable.set(0, 0, rawW, rawH)
+        return stable
+    }
+
+    private fun computeLogicalBounds(landscape: Boolean): Rect {
+        val (rawW, rawH) = displaySize()
+        val stable = displayStableBounds()
+        val portraitW = minOf(rawW, rawH)
+        val portraitH = maxOf(rawW, rawH)
+        val stableTop = stable.top.coerceAtLeast(0)
+        val logicalW: Int
+        val logicalH: Int
+        if (landscape) {
+            logicalW = portraitH
+            logicalH = portraitW.coerceAtMost((rawH - stableTop).coerceAtLeast(1))
+        } else {
+            logicalW = portraitW
+            val maxPortraitLogicalH = (portraitH - stableTop).coerceAtLeast(1)
+            logicalH =
+                if (rawH >= rawW) {
+                    stable.height().coerceIn(1, maxPortraitLogicalH)
+                } else {
+                    maxPortraitLogicalH
+                }
+        }
+        return Rect(0, stableTop, logicalW, stableTop + logicalH)
+    }
+
+    private fun avoidActiveMiniWindows(
+        excludingTaskId: Int,
+        proposedX: Float,
+        proposedY: Float,
+        normalW: Float,
+        normalH: Float,
+    ): Pair<Float, Float> {
+        val minis = activeMiniTasks(excludingTaskId)
+        if (minis.isEmpty()) return proposedX to proposedY
+        val (screenW, screenH) = displaySize()
+        val edge = ExtFreeformConfig.dp(context, ExtFreeformConfig.MIN_EDGE_MARGIN_DP)
+        val gap = ExtFreeformConfig.dp(context, 12f)
+        val topSafe = ExtFreeformConfig.dp(context, ExtFreeformConfig.STATUS_BAR_SAFE_TOP_DP) +
+            ExtFreeformConfig.dp(context, ExtFreeformConfig.TOP_HANDLE_AREA_HEIGHT_DP)
+
+        val miniRects = minis.map { mini ->
+            val (tx, ty, ms) = computeMiniTarget(mini, screenW, mini.miniSlot)
+            val mw = mini.logicalBounds.width() * ms
+            val mh = mini.logicalBounds.height() * ms
+            RectF(tx, ty, tx + mw, ty + mh)
+        }
+        if (miniRects.none { it.left > screenW / 2f }) {
+            return proposedX to proposedY
+        }
+
+        val x = edge
+        var shiftedY = proposedY
+        for (rect in miniRects.sortedBy { it.top }) {
+            val overlapsH = x < rect.right && x + normalW > rect.left
+            val overlapsV = shiftedY < rect.bottom && shiftedY + normalH > rect.top
+            if (overlapsH && overlapsV) {
+                shiftedY = rect.bottom + gap
+            }
+        }
+        val maxY = (screenH - normalH * 0.3f).coerceAtLeast(topSafe)
+        val y = shiftedY.coerceIn(topSafe, maxY)
+        return x to y
+    }
+
     private fun isLandscapeTask(taskInfo: RunningTaskInfo): Boolean {
         val orient = taskInfo.configuration.orientation
         if (orient == Configuration.ORIENTATION_LANDSCAPE) return true
@@ -262,55 +351,11 @@ class ExtFreeformController(
     }
 
     private fun computeInitialGeometry(state: ExtFreeformTaskState) {
-        val (rawW, rawH) = displaySize()
-        val portraitW = minOf(rawW, rawH)
-        val portraitH = maxOf(rawW, rawH)
+        val (rawW, _) = displaySize()
         val landscape = isLandscapeTask(state.taskInfo)
         state.isLandscape = landscape
 
-        val logicalW: Int
-        val logicalH: Int
-        val targetWidthPx: Float
-        if (landscape) {
-            logicalW = portraitH
-            logicalH = portraitW
-            targetWidthPx =
-                minOf(
-                    rawW * ExtFreeformConfig.DEFAULT_LANDSCAPE_WIDTH_RATIO,
-                    ExtFreeformConfig.dp(context, ExtFreeformConfig.DEFAULT_LANDSCAPE_MAX_WIDTH_DP),
-                )
-        } else {
-            logicalW = portraitW
-            logicalH = portraitH
-            targetWidthPx = ExtFreeformConfig.dp(context, ExtFreeformConfig.DEFAULT_PORTRAIT_WIDTH_DP)
-        }
-        state.logicalBounds.set(0, 0, logicalW, logicalH)
-        state.baseScale = (targetWidthPx / logicalW.coerceAtLeast(1)).coerceIn(0.35f, 0.95f)
-        state.scale = state.baseScale
-
-        val rightMargin = ExtFreeformConfig.dp(context, ExtFreeformConfig.DEFAULT_MARGIN_RIGHT_DP)
-        val topMargin = ExtFreeformConfig.dp(context, ExtFreeformConfig.DEFAULT_MARGIN_TOP_DP)
-        state.x = (rawW - state.visualWidth - rightMargin).coerceAtLeast(0f)
-        state.y = topMargin
-        state.rememberNormalGeometry()
-
-        // 锁定全屏逻辑尺寸，App 不触发窄屏重排
-        val wct = WindowContainerTransaction()
-        wct.setBounds(state.taskInfo.token, Rect(0, 0, logicalW, logicalH))
-        shellTaskOrganizer.applyTransaction(wct)
-    }
-
-    private fun syncOrientationAndBounds(state: ExtFreeformTaskState, t: SurfaceControl.Transaction) {
-        if (state.imeSavedLogicalHeight != null) return
-        val landscape = isLandscapeTask(state.taskInfo)
-        if (landscape == state.isLandscape) return
-        val (rawW, rawH) = displaySize()
-        val portraitW = minOf(rawW, rawH)
-        val portraitH = maxOf(rawW, rawH)
-        state.isLandscape = landscape
-        val logicalW = if (landscape) portraitH else portraitW
-        val logicalH = if (landscape) portraitW else portraitH
-        state.logicalBounds.set(0, 0, logicalW, logicalH)
+        val bounds = computeLogicalBounds(landscape)
         val targetWidthPx =
             if (landscape) {
                 minOf(
@@ -320,12 +365,53 @@ class ExtFreeformController(
             } else {
                 ExtFreeformConfig.dp(context, ExtFreeformConfig.DEFAULT_PORTRAIT_WIDTH_DP)
             }
-        state.baseScale = (targetWidthPx / logicalW.coerceAtLeast(1)).coerceIn(0.35f, 0.95f)
+        state.logicalBounds.set(bounds)
+        state.baseScale = (targetWidthPx / bounds.width().coerceAtLeast(1)).coerceIn(0.35f, 0.95f)
+        state.scale = state.baseScale
+
+        val rightMargin = ExtFreeformConfig.dp(context, ExtFreeformConfig.DEFAULT_MARGIN_RIGHT_DP)
+        val topMargin = ExtFreeformConfig.dp(context, ExtFreeformConfig.DEFAULT_MARGIN_TOP_DP)
+        val initialX = (rawW - state.visualWidth - rightMargin).coerceAtLeast(0f)
+        val (finalX, finalY) = avoidActiveMiniWindows(
+            state.taskId,
+            initialX,
+            topMargin,
+            state.visualWidth,
+            state.visualHeight,
+        )
+        state.x = finalX
+        state.y = finalY
+        state.rememberNormalGeometry()
+
+        // 锁定全屏逻辑尺寸（top = stableTop，避免高度超屏裁剪），App 不触发窄屏重排
+        val wct = WindowContainerTransaction()
+        wct.setBounds(state.taskInfo.token, Rect(state.logicalBounds))
+        shellTaskOrganizer.applyTransaction(wct)
+    }
+
+    private fun syncOrientationAndBounds(state: ExtFreeformTaskState) {
+        if (state.imeSavedLogicalHeight != null) return
+        val landscape = isLandscapeTask(state.taskInfo)
+        if (landscape == state.isLandscape) return
+        val (rawW, _) = displaySize()
+        state.isLandscape = landscape
+        val bounds = computeLogicalBounds(landscape)
+        state.logicalBounds.set(bounds)
+        val targetWidthPx =
+            if (landscape) {
+                minOf(
+                    rawW * ExtFreeformConfig.DEFAULT_LANDSCAPE_WIDTH_RATIO,
+                    ExtFreeformConfig.dp(context, ExtFreeformConfig.DEFAULT_LANDSCAPE_MAX_WIDTH_DP),
+                )
+            } else {
+                ExtFreeformConfig.dp(context, ExtFreeformConfig.DEFAULT_PORTRAIT_WIDTH_DP)
+            }
+        state.baseScale = (targetWidthPx / bounds.width().coerceAtLeast(1)).coerceIn(0.35f, 0.95f)
         if (state.mode == ExtFreeformMode.FREEFORM) {
             state.scale = state.baseScale
             clampNormalPosition(state)
             val wct = WindowContainerTransaction()
-            wct.setBounds(state.taskInfo.token, Rect(0, 0, logicalW, logicalH))
+            wct.setBounds(state.taskInfo.token, Rect(state.logicalBounds))
             shellTaskOrganizer.applyTransaction(wct)
         } else if (state.mode == ExtFreeformMode.MINI) {
             val target = computeMiniTarget(state, rawW, state.miniSlot)
@@ -333,7 +419,6 @@ class ExtFreeformController(
             state.y = target.second
             state.scale = target.third
         }
-        applyGeometry(t, state, state.leash)
     }
 
     fun applyGeometry(
@@ -341,18 +426,18 @@ class ExtFreeformController(
         state: ExtFreeformTaskState,
         leash: SurfaceControl,
     ) {
+        if (!leash.isValid) return
         val (screenW, _) = displaySize()
         if (state.mode == ExtFreeformMode.EDGE || state.mode == ExtFreeformMode.CLOSED) {
             t.hide(leash)
         } else {
             val k = state.scale.coerceIn(0.15f, 1.5f)
-            val radiusDp =
+            val radiusPx =
                 if (state.mode == ExtFreeformMode.MINI) {
-                    ExtFreeformConfig.MINI_CORNER_RADIUS_DP
+                    ExtFreeformConfig.dp(context, ExtFreeformConfig.MINI_CORNER_RADIUS_DP) / k
                 } else {
-                    ExtFreeformConfig.WINDOW_CORNER_RADIUS_DP
+                    0f
                 }
-            val radiusPx = ExtFreeformConfig.dp(context, radiusDp) / k
             val shadowPx = ExtFreeformConfig.dp(context, ExtFreeformConfig.SHADOW_RADIUS_DP) / k
             t.setMatrix(leash, k, 0f, 0f, k)
             t.setPosition(leash, state.x, state.y)
@@ -442,12 +527,21 @@ class ExtFreeformController(
         demoteExistingNormalWindow(excludingTaskId = state.taskId)
         state.mode = ExtFreeformMode.FREEFORM
         reportTombstoneState(state, ExtFreeformConfig.TOMBSTONE_STATE_VISIBLE)
+        compactMiniSlots()
         val targetScale = state.savedNormalScale.coerceIn(
             state.baseScale * ExtFreeformConfig.MIN_SCALE_FACTOR,
             state.baseScale * ExtFreeformConfig.MAX_SCALE_FACTOR,
         )
-        animateStateTo(state, state.savedNormalX, state.savedNormalY, targetScale, isOpen = true)
-        compactMiniSlots()
+        val normalW = state.logicalBounds.width() * targetScale
+        val normalH = state.logicalBounds.height() * targetScale
+        val (targetX, targetY) = avoidActiveMiniWindows(
+            state.taskId,
+            state.savedNormalX,
+            state.savedNormalY,
+            normalW,
+            normalH,
+        )
+        animateStateTo(state, targetX, targetY, targetScale, isOpen = true)
     }
 
     private fun requestFullscreen(state: ExtFreeformTaskState) {
@@ -664,11 +758,21 @@ class ExtFreeformController(
 
     // ==================== 装饰层手势回调 ====================
 
-    override fun onMoveStart(state: ExtFreeformTaskState) {
+    private fun onShellMain(
+        state: ExtFreeformTaskState,
+        block: () -> Unit,
+    ) {
+        mainExecutor.execute {
+            if (tasks[state.taskId] !== state) return@execute
+            block()
+        }
+    }
+
+    override fun onMoveStart(state: ExtFreeformTaskState) = onShellMain(state) {
         springs[state.taskId]?.cancel()
     }
 
-    override fun onMove(state: ExtFreeformTaskState, x: Float, y: Float) {
+    override fun onMove(state: ExtFreeformTaskState, x: Float, y: Float) = onShellMain(state) {
         state.x = x
         state.y = y
         val t = SurfaceControl.Transaction()
@@ -682,7 +786,7 @@ class ExtFreeformController(
         rawY: Float,
         vx: Float,
         vy: Float,
-    ) {
+    ) = onShellMain(state) {
         val (screenW, _) = displaySize()
         val miniY = ExtFreeformConfig.dp(context, ExtFreeformConfig.MINI_HOT_ZONE_Y_DP)
         val miniX = ExtFreeformConfig.dp(context, ExtFreeformConfig.MINI_HOT_ZONE_X_DP)
@@ -701,26 +805,27 @@ class ExtFreeformController(
         }
     }
 
-    override fun onScale(state: ExtFreeformTaskState, anchorRight: Boolean, deltaPx: Float) {
-        springs[state.taskId]?.cancel()
-        val logicalW = state.logicalBounds.width().coerceAtLeast(1)
-        val rightEdge = state.x + state.visualWidth
-        val deltaW = if (anchorRight) -deltaPx else deltaPx
-        val newScale =
-            ((state.visualWidth + deltaW) / logicalW).coerceIn(
-                state.baseScale * ExtFreeformConfig.MIN_SCALE_FACTOR,
-                state.baseScale * ExtFreeformConfig.MAX_SCALE_FACTOR,
-            )
-        state.scale = newScale
-        if (anchorRight) {
-            state.x = rightEdge - state.visualWidth
+    override fun onScale(state: ExtFreeformTaskState, anchorRight: Boolean, deltaPx: Float) =
+        onShellMain(state) {
+            springs[state.taskId]?.cancel()
+            val logicalW = state.logicalBounds.width().coerceAtLeast(1)
+            val rightEdge = state.x + state.visualWidth
+            val deltaW = if (anchorRight) -deltaPx else deltaPx
+            val newScale =
+                ((state.visualWidth + deltaW) / logicalW).coerceIn(
+                    state.baseScale * ExtFreeformConfig.MIN_SCALE_FACTOR,
+                    state.baseScale * ExtFreeformConfig.MAX_SCALE_FACTOR,
+                )
+            state.scale = newScale
+            if (anchorRight) {
+                state.x = rightEdge - state.visualWidth
+            }
+            val t = SurfaceControl.Transaction()
+            applyGeometry(t, state, state.leash)
+            t.apply()
         }
-        val t = SurfaceControl.Transaction()
-        applyGeometry(t, state, state.leash)
-        t.apply()
-    }
 
-    override fun onScaleEnd(state: ExtFreeformTaskState) {
+    override fun onScaleEnd(state: ExtFreeformTaskState) = onShellMain(state) {
         clampNormalPosition(state)
         state.rememberNormalGeometry()
         val t = SurfaceControl.Transaction()
@@ -728,29 +833,34 @@ class ExtFreeformController(
         t.apply()
     }
 
-    override fun onBottomDragEnd(state: ExtFreeformTaskState, dyPx: Float, vyDpPerSec: Float) {
-        val threshold = ExtFreeformConfig.dp(context, ExtFreeformConfig.FULLSCREEN_DRAG_DP)
-        when {
-            dyPx > threshold || vyDpPerSec > ExtFreeformConfig.FLING_THRESHOLD_DP_PER_SEC -> {
-                requestFullscreen(state)
-            }
-            dyPx < -threshold || vyDpPerSec < -ExtFreeformConfig.FLING_THRESHOLD_DP_PER_SEC -> {
-                requestClose(state)
+    override fun onBottomDragEnd(state: ExtFreeformTaskState, dyPx: Float, vyDpPerSec: Float) =
+        onShellMain(state) {
+            val threshold = ExtFreeformConfig.dp(context, ExtFreeformConfig.FULLSCREEN_DRAG_DP)
+            when {
+                dyPx > threshold || vyDpPerSec > ExtFreeformConfig.FLING_THRESHOLD_DP_PER_SEC -> {
+                    requestFullscreen(state)
+                }
+                dyPx < -threshold || vyDpPerSec < -ExtFreeformConfig.FLING_THRESHOLD_DP_PER_SEC -> {
+                    requestClose(state)
+                }
             }
         }
-    }
 
-    override fun onRequestFullscreen(state: ExtFreeformTaskState) = requestFullscreen(state)
+    override fun onRequestFullscreen(state: ExtFreeformTaskState) =
+        onShellMain(state) { requestFullscreen(state) }
 
-    override fun onRequestSplit(state: ExtFreeformTaskState) = enterSmartSplit(state)
+    override fun onRequestSplit(state: ExtFreeformTaskState) =
+        onShellMain(state) { enterSmartSplit(state) }
 
-    override fun onRequestMini(state: ExtFreeformTaskState) = transitionToMini(state)
+    override fun onRequestMini(state: ExtFreeformTaskState) =
+        onShellMain(state) { transitionToMini(state) }
 
-    override fun onRequestClose(state: ExtFreeformTaskState) = requestClose(state)
+    override fun onRequestClose(state: ExtFreeformTaskState) =
+        onShellMain(state) { requestClose(state) }
 
     // ==================== 迷你 / 贴边手势回调 ====================
 
-    override fun onMiniMove(state: ExtFreeformTaskState, x: Float, y: Float) {
+    override fun onMiniMove(state: ExtFreeformTaskState, x: Float, y: Float) = onShellMain(state) {
         springs[state.taskId]?.cancel()
         state.x = x
         state.y = y
@@ -765,7 +875,7 @@ class ExtFreeformController(
         rawY: Float,
         vx: Float,
         vy: Float,
-    ) {
+    ) = onShellMain(state) {
         val (screenW, _) = displaySize()
         val edgeZone = ExtFreeformConfig.dp(context, ExtFreeformConfig.EDGE_HOT_ZONE_DP)
         when {
@@ -778,13 +888,17 @@ class ExtFreeformController(
         }
     }
 
-    override fun onMiniSingleTap(state: ExtFreeformTaskState) = restoreToNormal(state)
+    override fun onMiniSingleTap(state: ExtFreeformTaskState) =
+        onShellMain(state) { restoreToNormal(state) }
 
-    override fun onMiniDoubleTap(state: ExtFreeformTaskState) = requestFullscreen(state)
+    override fun onMiniDoubleTap(state: ExtFreeformTaskState) =
+        onShellMain(state) { requestFullscreen(state) }
 
-    override fun onMiniDismiss(state: ExtFreeformTaskState) = requestClose(state)
+    override fun onMiniDismiss(state: ExtFreeformTaskState) =
+        onShellMain(state) { requestClose(state) }
 
-    override fun onEdgeTap(state: ExtFreeformTaskState) = restoreToNormal(state)
+    override fun onEdgeTap(state: ExtFreeformTaskState) =
+        onShellMain(state) { restoreToNormal(state) }
 
     // ==================== ExtFreeformBridge.Host ====================
 
@@ -820,19 +934,21 @@ class ExtFreeformController(
 
     override fun openTaskInFreeform(taskId: Int) {
         if (!ExtFreeformConfig.isEnabled()) return
-        val existing = tasks[taskId]
-        if (existing != null) {
-            mainExecutor.execute { restoreToNormal(existing) }
-            return
-        }
-        val options = ActivityOptions.makeBasic().apply {
-            launchWindowingMode = WINDOWING_MODE_FREEFORM
-            launchDisplayId = Display.DEFAULT_DISPLAY
-        }
-        try {
-            ActivityManager.getService().startActivityFromRecents(taskId, options.toBundle())
-        } catch (e: Exception) {
-            Log.w(TAG, "Failed to open task #$taskId in freeform", e)
+        mainExecutor.execute {
+            val existing = tasks[taskId]
+            if (existing != null) {
+                restoreToNormal(existing)
+                return@execute
+            }
+            val options = ActivityOptions.makeBasic().apply {
+                launchWindowingMode = WINDOWING_MODE_FREEFORM
+                launchDisplayId = Display.DEFAULT_DISPLAY
+            }
+            try {
+                ActivityManager.getService().startActivityFromRecents(taskId, options.toBundle())
+            } catch (e: Exception) {
+                Log.w(TAG, "Failed to open task #$taskId in freeform", e)
+            }
         }
     }
 

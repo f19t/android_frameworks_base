@@ -56,7 +56,7 @@ object ExtFreeformConfig {
     const val TOP_HANDLE_AREA_HEIGHT_DP = 24f
     const val TOP_PILL_WIDTH_DP = 44f
     const val TOP_PILL_HEIGHT_DP = 4f
-    const val BOTTOM_HANDLE_AREA_HEIGHT_DP = 22f
+    const val BOTTOM_HANDLE_AREA_HEIGHT_DP = 24f
     const val BOTTOM_PILL_WIDTH_DP = 72f
     const val BOTTOM_PILL_HEIGHT_DP = 4f
     const val CORNER_TOUCH_SIZE_DP = 40f

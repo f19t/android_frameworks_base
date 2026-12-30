@@ -18,12 +18,14 @@ package com.android.wm.shell.ext.freeform
 
 import android.annotation.SuppressLint
 import android.content.Context
+import android.content.res.ColorStateList
 import android.content.res.Configuration
 import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.PixelFormat
 import android.graphics.RectF
 import android.graphics.drawable.GradientDrawable
+import android.graphics.drawable.LayerDrawable
 import android.os.Handler
 import android.os.Looper
 import android.view.Gravity
@@ -33,10 +35,13 @@ import android.view.SurfaceControl
 import android.view.VelocityTracker
 import android.view.View
 import android.view.ViewConfiguration
+import android.view.ViewOutlineProvider
 import android.view.WindowManager
 import android.widget.FrameLayout
+import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
+import com.android.wm.shell.R
 import kotlin.math.abs
 
 /**
@@ -210,11 +215,14 @@ class ExtFreeformDecoration(
     private fun buildTopBarView(): View {
         val radius = ExtFreeformConfig.dp(context, ExtFreeformConfig.WINDOW_CORNER_RADIUS_DP)
         val stroke = ExtFreeformConfig.dpPx(context, ExtFreeformConfig.STROKE_WIDTH_DP).coerceAtLeast(1)
+        val shape = GradientDrawable().apply {
+            setColor(resolveAppBackground())
+            cornerRadii = floatArrayOf(radius, radius, radius, radius, 0f, 0f, 0f, 0f)
+            setStroke(stroke, outlineColor())
+        }
         val root = FrameLayout(context).apply {
-            background = GradientDrawable().apply {
-                setColor(resolveAppBackground())
-                cornerRadii = floatArrayOf(radius, radius, radius, radius, 0f, 0f, 0f, 0f)
-                setStroke(stroke, outlineColor())
+            background = LayerDrawable(arrayOf(shape)).apply {
+                setLayerInset(0, 0, 0, 0, -stroke)
             }
         }
         val pill = View(context).apply {
@@ -290,11 +298,14 @@ class ExtFreeformDecoration(
         val stroke = ExtFreeformConfig.dpPx(context, ExtFreeformConfig.STROKE_WIDTH_DP).coerceAtLeast(1)
 
         val container = FrameLayout(context)
+        val barShape = GradientDrawable().apply {
+            setColor(resolveAppBackground())
+            cornerRadii = floatArrayOf(0f, 0f, 0f, 0f, radius, radius, radius, radius)
+            setStroke(stroke, outlineColor())
+        }
         val bar = FrameLayout(context).apply {
-            background = GradientDrawable().apply {
-                setColor(resolveAppBackground())
-                cornerRadii = floatArrayOf(0f, 0f, 0f, 0f, radius, radius, radius, radius)
-                setStroke(stroke, outlineColor())
+            background = LayerDrawable(arrayOf(barShape)).apply {
+                setLayerInset(0, 0, -stroke, 0, 0)
             }
         }
         val pillW = ExtFreeformConfig.dpPx(context, ExtFreeformConfig.BOTTOM_PILL_WIDTH_DP)
@@ -427,17 +438,23 @@ class ExtFreeformDecoration(
 
     private fun showActionBar(wm: WindowManager) {
         removeViewSafe(actionBarView)
+        val padH = ExtFreeformConfig.dpPx(context, 16f)
+        val padTop = ExtFreeformConfig.dpPx(context, 8f)
+        val topH = ExtFreeformConfig.dpPx(context, ExtFreeformConfig.TOP_HANDLE_AREA_HEIGHT_DP)
         val sideMargin =
             ExtFreeformConfig.dpPx(context, ExtFreeformConfig.ACTION_BAR_SIDE_MARGIN_DP)
-        val width = (state.visualWidth.toInt() - sideMargin * 2).coerceAtLeast(
+        val cardW = (state.visualWidth.toInt() - sideMargin * 2).coerceAtLeast(
             ExtFreeformConfig.dpPx(context, 224f),
         )
-        val height = ExtFreeformConfig.dpPx(context, 62f)
         val bar = buildActionBarView()
         val lp =
-            createLp(width, height, "ExtFreeformActionBar#${state.taskId}").apply {
-                x = (state.x + sideMargin).toInt()
-                y = (state.y + ExtFreeformConfig.dp(context, ExtFreeformConfig.ACTION_BAR_TOP_OFFSET_DP)).toInt()
+            createLp(
+                cardW + padH * 2,
+                WindowManager.LayoutParams.WRAP_CONTENT,
+                "ExtFreeformActionBar#${state.taskId}",
+            ).apply {
+                x = (state.x + sideMargin - padH).toInt()
+                y = (state.y - topH + ExtFreeformConfig.dp(context, ExtFreeformConfig.ACTION_BAR_TOP_OFFSET_DP) - padTop).toInt()
             }
         actionBarLp = lp
         try {
@@ -452,13 +469,18 @@ class ExtFreeformDecoration(
     private fun updateActionBarPosition(wm: WindowManager) {
         val bar = actionBarView ?: return
         val lp = actionBarLp ?: return
+        val padH = ExtFreeformConfig.dpPx(context, 16f)
+        val padTop = ExtFreeformConfig.dpPx(context, 8f)
+        val topH = ExtFreeformConfig.dpPx(context, ExtFreeformConfig.TOP_HANDLE_AREA_HEIGHT_DP)
         val sideMargin =
             ExtFreeformConfig.dpPx(context, ExtFreeformConfig.ACTION_BAR_SIDE_MARGIN_DP)
-        lp.width = (state.visualWidth.toInt() - sideMargin * 2).coerceAtLeast(
+        val cardW = (state.visualWidth.toInt() - sideMargin * 2).coerceAtLeast(
             ExtFreeformConfig.dpPx(context, 224f),
         )
-        lp.x = (state.x + sideMargin).toInt()
-        lp.y = (state.y + ExtFreeformConfig.dp(context, ExtFreeformConfig.ACTION_BAR_TOP_OFFSET_DP)).toInt()
+        lp.width = cardW + padH * 2
+        lp.height = WindowManager.LayoutParams.WRAP_CONTENT
+        lp.x = (state.x + sideMargin - padH).toInt()
+        lp.y = (state.y - topH + ExtFreeformConfig.dp(context, ExtFreeformConfig.ACTION_BAR_TOP_OFFSET_DP) - padTop).toInt()
         try {
             wm.updateViewLayout(bar, lp)
         } catch (_: Exception) {
@@ -473,7 +495,17 @@ class ExtFreeformDecoration(
         val dangerColor =
             if (isDark) ExtFreeformConfig.COLOR_DANGER_DARK else ExtFreeformConfig.COLOR_DANGER_LIGHT
 
-        val bar = LinearLayout(context).apply {
+        val shadowPadH = ExtFreeformConfig.dpPx(context, 16f)
+        val shadowPadTop = ExtFreeformConfig.dpPx(context, 8f)
+        val shadowPadBottom = ExtFreeformConfig.dpPx(context, 24f)
+
+        val wrapper = FrameLayout(context).apply {
+            clipChildren = false
+            clipToPadding = false
+            setPadding(shadowPadH, shadowPadTop, shadowPadH, shadowPadBottom)
+        }
+
+        val card = LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER
             val padV = ExtFreeformConfig.dpPx(context, 8f)
@@ -487,16 +519,18 @@ class ExtFreeformDecoration(
                     outlineColor(),
                 )
             }
+            outlineProvider = ViewOutlineProvider.BACKGROUND
             elevation = ExtFreeformConfig.dp(context, 12f)
         }
 
-        fun addItem(label: String, color: Int, action: () -> Unit) {
-            val tv = TextView(context).apply {
-                text = label
-                textSize = 12f
-                setTextColor(color)
+        val iconSize = ExtFreeformConfig.dpPx(context, 24f)
+        val iconGap = ExtFreeformConfig.dpPx(context, 4f)
+
+        fun addItem(label: String, iconRes: Int, color: Int, action: () -> Unit) {
+            val item = LinearLayout(context).apply {
+                orientation = LinearLayout.VERTICAL
                 gravity = Gravity.CENTER
-                minWidth = ExtFreeformConfig.dpPx(context, 56f)
+                minimumWidth = ExtFreeformConfig.dpPx(context, 56f)
                 setPadding(
                     0,
                     ExtFreeformConfig.dpPx(context, 6f),
@@ -509,13 +543,38 @@ class ExtFreeformDecoration(
                     action()
                 }
             }
-            bar.addView(tv, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+            val iv = ImageView(context).apply {
+                setImageResource(iconRes)
+                imageTintList = ColorStateList.valueOf(color)
+            }
+            item.addView(iv, LinearLayout.LayoutParams(iconSize, iconSize))
+            val tv = TextView(context).apply {
+                text = label
+                textSize = 12f
+                setTextColor(color)
+                gravity = Gravity.CENTER
+            }
+            item.addView(
+                tv,
+                LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.WRAP_CONTENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT,
+                ).apply { topMargin = iconGap },
+            )
+            card.addView(item, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
         }
 
-        addItem("全屏", textColor) { callbacks.onRequestFullscreen(state) }
-        addItem("分屏", textColor) { callbacks.onRequestSplit(state) }
-        addItem("迷你", textColor) { callbacks.onRequestMini(state) }
-        addItem("关闭", dangerColor) { callbacks.onRequestClose(state) }
-        return bar
+        addItem("全屏", R.drawable.ic_ext_ff_full, textColor) { callbacks.onRequestFullscreen(state) }
+        addItem("分屏", R.drawable.ic_ext_ff_split, textColor) { callbacks.onRequestSplit(state) }
+        addItem("迷你", R.drawable.ic_ext_ff_mini, textColor) { callbacks.onRequestMini(state) }
+        addItem("关闭", R.drawable.ic_ext_ff_close, dangerColor) { callbacks.onRequestClose(state) }
+        wrapper.addView(
+            card,
+            FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                FrameLayout.LayoutParams.WRAP_CONTENT,
+            ),
+        )
+        return wrapper
     }
 }
