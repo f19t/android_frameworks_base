@@ -4298,16 +4298,6 @@ public class ExpandableNotificationRow extends ActivatableNotificationView
         invalidate();
     }
 
-    @Override
-    float calculateMaxRadius() {
-        if (com.android.systemui.ext.notification.NotificationStyle.getEnabled()
-                && (isPinned() || isHeadsUpAnimatingAway())) {
-            return com.android.systemui.ext.notification.NotificationStyle
-                    .headsUpCornerRadiusPx(getContext());
-        }
-        return super.calculateMaxRadius();
-    }
-
     private void updateExtHeadsUpRoundness() {
         updateMaxRadius();
         updateSmallRoundness();
@@ -4356,6 +4346,11 @@ public class ExpandableNotificationRow extends ActivatableNotificationView
 
     @Override
     float calculateMaxRadius() {
+        if (com.android.systemui.ext.notification.NotificationStyle.getEnabled()
+                && (isPinned() || isHeadsUpAnimatingAway())) {
+            return com.android.systemui.ext.notification.NotificationStyle
+                    .headsUpCornerRadiusPx(getContext());
+        }
         float radius = super.calculateMaxRadius();
         if (isBundle()) {
             // Bundle headers may be small enough that the max radius used for the ENR would
