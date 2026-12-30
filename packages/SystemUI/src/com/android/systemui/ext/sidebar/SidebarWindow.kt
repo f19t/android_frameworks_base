@@ -30,14 +30,7 @@ import android.view.View
 import android.view.WindowManager
 import android.widget.FrameLayout
 import androidx.compose.ui.platform.ComposeView
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.LifecycleOwner
-import androidx.lifecycle.LifecycleRegistry
-import androidx.lifecycle.setViewTreeLifecycleOwner
-import androidx.savedstate.SavedStateRegistry
-import androidx.savedstate.SavedStateRegistryController
-import androidx.savedstate.SavedStateRegistryOwner
-import androidx.savedstate.setViewTreeSavedStateRegistryOwner
+import com.android.systemui.compose.ComposeInitializer
 import kotlin.math.abs
 
 /**
@@ -56,7 +49,6 @@ internal class SidebarWindow(
 ) {
     private var handleView: View? = null
     private var panelContainer: FrameLayout? = null
-    private var panelLifecycle: SimpleLifecycleOwner? = null
     private var currentSettings = SidebarSettings()
     private var isShown = false
     private var isExpanded = false
@@ -196,12 +188,19 @@ internal class SidebarWindow(
     private fun showPanel() {
         if (isExpanded) return
         val blurEnabled = windowManager.isCrossWindowBlurEnabled
-        val owner = SimpleLifecycleOwner()
-        owner.moveToResumed()
-        panelLifecycle = owner
 
         val container =
             object : FrameLayout(context) {
+                override fun onAttachedToWindow() {
+                    super.onAttachedToWindow()
+                    ComposeInitializer.onAttachedToWindow(this)
+                }
+
+                override fun onDetachedFromWindow() {
+                    super.onDetachedFromWindow()
+                    ComposeInitializer.onDetachedFromWindow(this)
+                }
+
                 override fun dispatchKeyEvent(event: KeyEvent): Boolean {
                     if (event.keyCode == KeyEvent.KEYCODE_BACK &&
                         event.action == KeyEvent.ACTION_UP
@@ -217,8 +216,6 @@ internal class SidebarWindow(
 
         val composeView =
             ComposeView(context).apply {
-                setViewTreeLifecycleOwner(owner)
-                setViewTreeSavedStateRegistryOwner(owner)
                 setContent {
                     SidebarPanel(
                         apps = currentSettings.apps,
@@ -293,8 +290,6 @@ internal class SidebarWindow(
             panelContainer = container
             isExpanded = true
         } catch (_: Exception) {
-            owner.moveToDestroyed()
-            panelLifecycle = null
         }
     }
 
@@ -302,36 +297,9 @@ internal class SidebarWindow(
         val v = panelContainer ?: return
         panelContainer = null
         isExpanded = false
-        panelLifecycle?.moveToDestroyed()
-        panelLifecycle = null
         try {
             windowManager.removeViewImmediate(v)
         } catch (_: Exception) {
-        }
-    }
-
-    private class SimpleLifecycleOwner : LifecycleOwner, SavedStateRegistryOwner {
-        private val registry = LifecycleRegistry(this)
-        private val savedState = SavedStateRegistryController.create(this)
-
-        init {
-            savedState.performAttach()
-            savedState.performRestore(null)
-            registry.currentState = Lifecycle.State.CREATED
-        }
-
-        override val lifecycle: Lifecycle
-            get() = registry
-
-        override val savedStateRegistry: SavedStateRegistry
-            get() = savedState.savedStateRegistry
-
-        fun moveToResumed() {
-            registry.currentState = Lifecycle.State.RESUMED
-        }
-
-        fun moveToDestroyed() {
-            registry.currentState = Lifecycle.State.DESTROYED
         }
     }
 }
