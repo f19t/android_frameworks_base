@@ -420,7 +420,12 @@ constructor(
             val sbn: StatusBarNotification = entry.sbn
             // Ensure the ApplicationInfo is updated before a builder is recovered.
             updateApplicationInfo(sbn)
-            val recoveredBuilder = Notification.Builder.recoverBuilder(context, sbn.notification)
+            val recoveredBuilder =
+                Notification.Builder.recoverBuilder(
+                    context,
+                    com.android.systemui.ext.notification.NotificationContentStyle
+                        .withoutColorizedBackground(sbn.notification),
+                )
             // In some tests, we want to replace the static badge logic with a fake.
             if (userProfileBadgeProvider != null) {
                 recoveredBuilder.setUserProfileBadgeProvider(userProfileBadgeProvider)

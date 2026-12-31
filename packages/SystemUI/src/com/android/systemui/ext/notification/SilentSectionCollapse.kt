@@ -298,7 +298,7 @@ object SilentSectionCollapse {
         iconStrip.visibility = if (iconStrip.childCount > 0) View.VISIBLE else View.GONE
 
         val chevron = ensureChevron(content, ctx, density)
-        chevron.setTextColor(NotificationStyle.secondaryTextColor(ctx))
+        chevron.imageTintList = ColorStateList.valueOf(NotificationStyle.secondaryTextColor(ctx))
         chevron.rotation = 0f
         chevron.visibility = View.VISIBLE
 
@@ -380,7 +380,7 @@ object SilentSectionCollapse {
 
         content.findViewById<View>(R.id.ext_silent_icon_strip)?.visibility = View.GONE
         val chevron = ensureChevron(content, ctx, ctx.resources.displayMetrics.density)
-        chevron.setTextColor(accentColor)
+        chevron.imageTintList = ColorStateList.valueOf(accentColor)
         chevron.rotation = 270f
         chevron.visibility = View.VISIBLE
         if (clearBtn != null) {
@@ -493,23 +493,21 @@ object SilentSectionCollapse {
         content: ViewGroup,
         ctx: Context,
         density: Float,
-    ): TextView {
-        val existing = content.findViewById<TextView>(R.id.ext_silent_chevron)
+    ): ImageView {
+        val existing = content.findViewById<ImageView>(R.id.ext_silent_chevron)
         if (existing != null) return existing
-        return TextView(ctx)
+        return ImageView(ctx)
             .apply {
                 id = R.id.ext_silent_chevron
-                text = "›"
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, 20f)
-                setTextColor(NotificationStyle.secondaryTextColor(ctx))
-                gravity = Gravity.CENTER
-                includeFontPadding = false
+                setImageResource(R.drawable.ic_chevron_icon)
+                scaleType = ImageView.ScaleType.FIT_CENTER
+                importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
             }
             .also { view ->
                 val lp =
                     LinearLayout.LayoutParams(
-                        (18f * density).toInt(),
-                        ViewGroup.LayoutParams.WRAP_CONTENT,
+                        (20f * density).toInt(),
+                        (20f * density).toInt(),
                     )
                 val clearBtn = content.findViewById<View>(R.id.btn_clear_all)
                 val insertIndex = if (clearBtn != null) content.indexOfChild(clearBtn) else content.childCount

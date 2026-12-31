@@ -1701,6 +1701,11 @@ public class ExpandableNotificationRow extends ActivatableNotificationView
             if (mEntryAdapter != null) {
                 isColorized = mEntryAdapter.isColorized();
             }
+            if (com.android.systemui.ext.notification.NotificationStyle.getEnabled()
+                    && mBgTint == NO_COLOR) {
+                // 应用指定的整张底色已经去掉，按普通卡片取色
+                isColorized = false;
+            }
             boolean isTransparent = usesTransparentBackground();
             if (isColorized) {
                 // For colorized notifications, use a color that matches the tint color at 90% alpha

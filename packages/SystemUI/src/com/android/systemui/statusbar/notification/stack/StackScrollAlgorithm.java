@@ -519,7 +519,9 @@ public class StackScrollAlgorithm {
                     getPreviousView(i, state), ambientState.getFractionToShade(),
                     ambientState.isOnKeyguard());
 
-            if (ambientState.getShelf() != null) {
+            if (ambientState.getShelf() != null
+                    && !com.android.systemui.ext.notification.NotificationListEdge
+                            .hidesShelf(ambientState)) {
                 // TODO(b/443808383): the shelfStart calculated here does not equal to the value
                 //  calculated in updateChildState() when a notification is pulsing
                 final float shelfStart = ambientState.getStackEndHeight()
@@ -764,9 +766,13 @@ public class StackScrollAlgorithm {
                             || bypassPulseNotExpanding
                             ? ambientState.getInnerHeight()
                             : ambientState.getInterpolatedStackHeight();
-                    final float shelfStart = stackBottom
-                            - ambientState.getShelf().getIntrinsicHeight()
-                            - mPaddingBetweenElements;
+                    final float shelfStart =
+                            com.android.systemui.ext.notification.NotificationListEdge
+                                    .hidesShelf(ambientState)
+                            ? stackBottom
+                            : stackBottom
+                                    - ambientState.getShelf().getIntrinsicHeight()
+                                    - mPaddingBetweenElements;
                     updateViewWithShelf(view, viewState, shelfStart);
                 }
             }
@@ -825,11 +831,14 @@ public class StackScrollAlgorithm {
                 return mBundleGapHeight;
             }
 
-        } else if (childNeedsGapHeight(sectionProvider, visibleIndex, child, previousChild)) {
-            return getGapForLocation(fractionToShade, onKeyguard,
+        }
+        final int stackGap = com.android.systemui.ext.notification.NotificationGroupStackDrawer
+                .extraGapAfterPx(previousChild);
+        if (childNeedsGapHeight(sectionProvider, visibleIndex, child, previousChild)) {
+            return stackGap + getGapForLocation(fractionToShade, onKeyguard,
                     sectionProvider.isGroupingDisabled(child));
         } else {
-            return 0;
+            return stackGap;
         }
     }
 

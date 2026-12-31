@@ -19,6 +19,7 @@ package com.android.systemui.ext.notification
 import android.app.Notification
 import android.content.res.ColorStateList
 import android.graphics.Color
+import android.graphics.Paint
 import android.graphics.Typeface
 import android.graphics.drawable.Drawable
 import android.graphics.drawable.GradientDrawable
@@ -32,9 +33,11 @@ import android.view.animation.DecelerateInterpolator
 import android.widget.Button
 import android.widget.ProgressBar
 import androidx.compose.ui.graphics.toArgb
+import androidx.core.view.isVisible
 import androidx.dynamicanimation.animation.DynamicAnimation
 import androidx.dynamicanimation.animation.SpringAnimation
 import androidx.dynamicanimation.animation.SpringForce
+import com.android.internal.widget.NotificationActionListLayout
 import com.android.internal.widget.NotificationExpandButton
 import com.android.internal.widget.NotificationProgressBar
 import com.android.systemui.ext.ui.ExtHaptics
@@ -46,6 +49,8 @@ import com.android.systemui.statusbar.notification.row.ExpandableNotificationRow
  * - 标准模板动作按钮胶囊化（高 36dp、左右 16dp、间距 8dp、浅填充底色、双段按压缩放与触感）。
  *   跳过 CallStyle 来电通知，避免破坏接听绿/拒接红强调按钮。
  * - 进度条与展开按钮收敛为固定蓝色主色，消除 Material You 壁纸取色割裂感。
+ * - 动作按钮放得下时等宽排列，两端与通知图标对齐，横幅和展开的卡片一致。
+ * - 不使用应用指定的整张底色（[withoutColorizedBackground]），卡片颜色保持统一。
  * - 跳过第三方自定义 RemoteViews；关闭开关后按快照完整还原。
  */
 object NotificationContentStyle {
@@ -137,6 +142,11 @@ object NotificationContentStyle {
             )
 
         val count = actions.childCount
+        val evenly =
+            enabled && fitsEvenly(actions, density, horizPadPx = horizPadPx, gapPx = gapPx)
+        // 系统每次重新填充内容时会按通知自己的设置重设，这里只需要在样式开启时改
+        if (evenly) (actions as? NotificationActionListLayout)?.setEvenlyDividedMode(true)
+        val lastVisible = (count - 1 downTo 0).firstOrNull { actions.getChildAt(it).isVisible } ?: -1
         for (i in 0 until count) {
             val button = actions.getChildAt(i) as? Button ?: continue
             val lp = button.layoutParams as? ViewGroup.MarginLayoutParams
@@ -185,21 +195,76 @@ object NotificationContentStyle {
             button.setPadding(horizPadPx, 0, horizPadPx, 0)
             button.minHeight = heightPx
             button.minimumHeight = heightPx
-            button.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
+            button.setTextSize(TypedValue.COMPLEX_UNIT_SP, ACTION_TEXT_SP)
             button.typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
             button.gravity = Gravity.CENTER
             button.isAllCaps = false
 
             if (lp != null) {
-                // 首个按钮保留系统的左边距，否则等宽排列时会顶到卡片边
-                lp.marginStart = if (i == 0) snap.marginStart else gapPx
-                lp.marginEnd = 0
+                // 等宽时两端与图标对齐；否则首个按钮保留系统的左边距，避免顶到卡片边
+                lp.marginStart =
+                    when {
+                        i > 0 -> gapPx
+                        evenly -> (EDGE_DP * density).toInt()
+                        else -> snap.marginStart
+                    }
+                // 容器右侧系统已经留了 12dp
+                lp.marginEnd =
+                    if (evenly && i == lastVisible) {
+                        ((EDGE_DP - CONTAINER_END_DP) * density).toInt()
+                    } else {
+                        0
+                    }
                 button.layoutParams = lp
             }
 
             installActionPressAndHaptics(button)
             snap.appliedExt = true
         }
+    }
+
+    /** 三个以内、等宽后文字都不会被截断时才等宽排列。 */
+    private fun fitsEvenly(
+        actions: ViewGroup,
+        density: Float,
+        horizPadPx: Int,
+        gapPx: Int,
+    ): Boolean {
+        val buttons =
+            (0 until actions.childCount).map { actions.getChildAt(it) }.filter { it.isVisible }
+        if (buttons.size < 2 || buttons.size > MAX_EVEN_BUTTONS) return false
+        // 布局还没测量，用屏幕宽度减去卡片外边距和两端留白估算
+        val screenWidth = actions.resources.displayMetrics.widthPixels
+        val available =
+            screenWidth - 2 * (CARD_MARGIN_DP + EDGE_DP) * density - gapPx * (buttons.size - 1)
+        val textWidth = available / buttons.size - horizPadPx * 2
+        val paint = Paint()
+        paint.typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+        paint.textSize =
+            TypedValue.applyDimension(
+                TypedValue.COMPLEX_UNIT_SP,
+                ACTION_TEXT_SP,
+                actions.resources.displayMetrics,
+            )
+        return buttons.all { it is Button && paint.measureText(it.text.toString()) <= textWidth }
+    }
+
+    /**
+     * 去掉应用指定的整张底色，返回用于填充界面的通知。
+     *
+     * 只改副本。系统排序时还要看原通知的这个标记，不能动。音乐和来电有自己的样式，不处理。
+     */
+    @JvmStatic
+    fun withoutColorizedBackground(notification: Notification): Notification {
+        if (
+            !NotificationStyle.enabled ||
+                !notification.isColorized ||
+                notification.isMediaNotification ||
+                notification.isStyle(Notification.CallStyle::class.java)
+        ) {
+            return notification
+        }
+        return notification.clone().apply { extras.putBoolean(Notification.EXTRA_COLORIZED, false) }
     }
 
     private fun restoreAction(
@@ -320,4 +385,11 @@ object NotificationContentStyle {
     }
 
     private const val PRESS_SCALE = 0.96f
+    private const val ACTION_TEXT_SP = 14f
+    private const val MAX_EVEN_BUTTONS = 3
+
+    /** 按钮两端到卡片边的距离，与通知图标的左边距相同。 */
+    private const val EDGE_DP = 16f
+    private const val CONTAINER_END_DP = 12f
+    private const val CARD_MARGIN_DP = 16f
 }

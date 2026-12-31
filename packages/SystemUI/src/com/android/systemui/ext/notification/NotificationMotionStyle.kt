@@ -17,6 +17,7 @@
 package com.android.systemui.ext.notification
 
 import android.content.Context
+import com.android.systemui.res.R
 import com.android.systemui.scene.shared.flag.SceneContainerFlag
 import com.android.systemui.statusbar.notification.emptyshade.ui.view.EmptyShadeIconView
 import com.android.systemui.statusbar.notification.emptyshade.ui.view.EmptyShadeView
@@ -51,18 +52,25 @@ object NotificationMotionStyle {
             ambientState.isBouncerInTransit ||
             ambientState.qsExpansionFraction >= 0.05f
         ) {
+            restoreScale(visibleChildren, 0)
             return
         }
 
         val expansion = ambientState.expansionFraction
-        if (expansion <= 0f || expansion >= 1f) return
+        if (expansion <= 0f || expansion >= 1f) {
+            restoreScale(visibleChildren, 0)
+            return
+        }
 
         val density = context.resources.displayMetrics.density
         val trackedHun = ambientState.trackedHeadsUpRow
         var cardIndex = 0
 
         for (i in visibleChildren.indices) {
-            if (cardIndex >= MAX_STAGGER_CARDS) break
+            if (cardIndex >= MAX_STAGGER_CARDS) {
+                restoreScale(visibleChildren, i)
+                break
+            }
             val view = visibleChildren[i]
             if (view is FooterView || view is EmptyShadeView || view is EmptyShadeIconView) {
                 continue
@@ -87,8 +95,26 @@ object NotificationMotionStyle {
             viewState.setYTranslation(viewState.getYTranslation() + offsetY, "ext_pull_stagger")
             viewState.scaleX = scale
             viewState.scaleY = scale
+            view.setTag(R.id.ext_pull_stagger_scaled, true)
             viewState.setAlpha((viewState.getAlpha() * eased).coerceIn(0f, 1f), "ext_pull_stagger")
             cardIndex++
+        }
+    }
+
+    /**
+     * 把下拉动画缩小过的卡片恢复原大小。
+     *
+     * 系统每次重新排列时沿用卡片当前的缩放，而动画可能停在中途（例如很快甩开，或卡片排到了第六张以后），
+     * 不还原的话卡片会一直偏窄。只处理本动画缩小过的，不影响系统自己的缩放。
+     */
+    private fun restoreScale(children: List<ExpandableView>, from: Int) {
+        for (i in from until children.size) {
+            val view = children[i]
+            if (view.getTag(R.id.ext_pull_stagger_scaled) == null) continue
+            val viewState = view.viewState ?: continue
+            viewState.scaleX = 1f
+            viewState.scaleY = 1f
+            view.setTag(R.id.ext_pull_stagger_scaled, null)
         }
     }
 }

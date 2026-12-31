@@ -6737,12 +6737,18 @@ public class NotificationStackScrollLayout
     private void updateRoundedClipPath() {
         SceneContainerFlag.assertInLegacyMode();
         mRoundedClipPath.reset();
-        mRoundedClipPath.addRoundRect(
-                mRoundedRectClippingLeft,
-                mRoundedRectClippingTop + mRoundedRectClippingYTranslation,
-                mRoundedRectClippingRight,
-                mRoundedRectClippingBottom + mRoundedRectClippingYTranslation,
-                mRoundedClipCornerRadii, Path.Direction.CW);
+        final int clipTop = mRoundedRectClippingTop + mRoundedRectClippingYTranslation;
+        final int clipBottom = mRoundedRectClippingBottom + mRoundedRectClippingYTranslation;
+        if (!com.android.systemui.ext.notification.NotificationListEdge.addListClip(
+                mRoundedClipPath, mRoundedRectClippingLeft, clipTop, mRoundedRectClippingRight,
+                clipBottom, mRoundedClipCornerRadii, mSidePaddings, mCornerRadius)) {
+            mRoundedClipPath.addRoundRect(
+                    mRoundedRectClippingLeft,
+                    clipTop,
+                    mRoundedRectClippingRight,
+                    clipBottom,
+                    mRoundedClipCornerRadii, Path.Direction.CW);
+        }
         if (mShouldUseRoundedRectClipping) {
             invalidate();
         }

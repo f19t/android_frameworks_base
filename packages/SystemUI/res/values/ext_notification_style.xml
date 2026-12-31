@@ -16,6 +16,7 @@
     <item name="ext_action_spring_x" type="id" />
     <item name="ext_action_spring_y" type="id" />
     <item name="ext_silent_header_tag" type="id" />
+    <item name="ext_pull_stagger_scaled" type="id" />
     <item name="ext_silent_section_snapshot" type="id" />
     <item name="ext_silent_icon_strip" type="id" />
     <item name="ext_silent_chevron" type="id" />

@@ -21,6 +21,7 @@ import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.RectF
+import android.view.View
 import com.android.systemui.statusbar.notification.row.ExpandableNotificationRow
 import com.android.systemui.statusbar.notification.row.ExpandableView
 import kotlin.math.abs
@@ -29,7 +30,8 @@ import kotlin.math.abs
  * 分组通知折叠态“叠层卡边”绘制器，在卡片下方绘制 1–2 层微缩半透明卡边。
  *
  * 复用 Paint 与 RectF，仅在 ExpandableNotificationRow.dispatchDraw 中主线程调用，零每帧分配。
- * 叠层底部最多超出 actualHeight 6.5dp，落在 8dp 卡片间距内，不会与下一张通知重叠。
+ * 叠层底部最多超出 actualHeight 6.5dp，[extraGapAfterPx] 会把下一张卡片往下推同样的距离，
+ * 这样叠层下面留出的空隙和其他卡片之间一样。
  */
 object NotificationGroupStackDrawer {
     private val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
@@ -62,6 +64,21 @@ object NotificationGroupStackDrawer {
         } else {
             0
         }
+
+    /**
+     * 折叠的分组后面要多留多少间距。
+     *
+     * 不看“正在展开或收起”，否则动画结束时下一张卡片会跳一下。
+     */
+    @JvmStatic
+    fun extraGapAfterPx(previous: View?): Int {
+        val row = previous as? ExpandableNotificationRow ?: return 0
+        if (!NotificationStyle.enabled || !row.isSummaryWithChildren || row.isGroupExpanded) return 0
+        if (row.isPinned || row.isHeadsUpAnimatingAway) return 0
+        val layers = row.childrenContainer?.notificationChildCount ?: 0
+        val overhangDp = if (layers >= 3) BACK_LAYER_DP else if (layers == 2) FRONT_LAYER_DP else 0f
+        return (overhangDp * row.resources.displayMetrics.density).toInt()
+    }
 
     @JvmStatic
     fun drawBehind(canvas: Canvas, row: ExpandableNotificationRow) {
@@ -103,7 +120,7 @@ object NotificationGroupStackDrawer {
                 left = 20f * density,
                 top = top,
                 right = width - 20f * density,
-                bottom = actualHeight + 6.5f * density,
+                bottom = actualHeight + BACK_LAYER_DP * density,
                 radius = 16f * density,
                 fillColor = scaleAlpha(baseFill, 0.38f * swipeFade),
                 strokeColor = scaleAlpha(baseStroke, 0.45f * swipeFade),
@@ -114,7 +131,7 @@ object NotificationGroupStackDrawer {
             left = 10f * density,
             top = top,
             right = width - 10f * density,
-            bottom = actualHeight + 3.5f * density,
+            bottom = actualHeight + FRONT_LAYER_DP * density,
             radius = 18f * density,
             fillColor = scaleAlpha(baseFill, 0.62f * swipeFade),
             strokeColor = scaleAlpha(baseStroke, 0.70f * swipeFade),
@@ -123,6 +140,8 @@ object NotificationGroupStackDrawer {
     }
 
     private const val EXTRA_BOTTOM_DP = 7.5f
+    private const val FRONT_LAYER_DP = 3.5f
+    private const val BACK_LAYER_DP = 6.5f
 
     private fun drawLayer(
         canvas: Canvas,
