@@ -359,6 +359,8 @@ private fun WideTile(slot: TileSlot, modifier: Modifier) {
     slot.Container({ colors.glass }, CARD_SHAPE, modifier.extPressScale(tile.available)) { actions ->
         Row(
             Modifier.fillMaxSize()
+                // Container 只按形状画底色，不裁剪内容，按压效果要自己裁
+                .clip(CARD_SHAPE)
                 .combinedClickable(
                     enabled = tile.available,
                     role = Role.Button,
@@ -446,6 +448,7 @@ private fun RoundTile(slot: TileSlot, modifier: Modifier) {
             SideEffect { labelClick = onClick }
             Box(
                 Modifier.fillMaxSize()
+                    .clip(CircleShape)
                     .combinedClickable(
                         enabled = tile.available,
                         role = Role.Button,

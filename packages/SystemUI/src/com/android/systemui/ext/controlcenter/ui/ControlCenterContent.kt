@@ -33,6 +33,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.material3.Icon as ComposeIcon
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.platform.LocalContext
@@ -116,7 +117,7 @@ fun ControlCenterContent(
                     defaultMinSize = false,
                 ) { expandable ->
                     Box(
-                        Modifier.fillMaxSize().clickable(role = Role.Button) {
+                        Modifier.fillMaxSize().clip(CircleShape).clickable(role = Role.Button) {
                             ExtHaptics.click(view)
                             settings?.onClick?.invoke(expandable)
                         }

@@ -746,6 +746,11 @@ public class NotificationShadeWindowViewController implements Dumpable {
 
             if (running) {
                 mLaunchAnimationTimeout = mClock.uptimeMillis() + 5000;
+                // 动画期间的触摸会被全部丢弃。手指还没抬起时先取消这次触摸，
+                // 否则长按磁贴打开设置后，磁贴收不到松手，会一直停在按下的样子
+                if (mTouchActive) {
+                    cancelCurrentTouch();
+                }
             }
 
             // The view needs to know when an animation is ongoing so it can intercept
