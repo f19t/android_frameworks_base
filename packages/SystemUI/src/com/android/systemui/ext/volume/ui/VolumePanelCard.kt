@@ -276,6 +276,13 @@ private fun StreamRow(viewModel: SliderViewModel) {
         value = (state.value - start) / range,
         enabled = state.isEnabled,
         message = state.disabledMessage,
+        // 通话、闹钟等最低档不是 0，仍会响，不能写成 0%；真正静音时系统会给出状态说明
+        valueText =
+            if (start > 0f && state.value <= start && state.a11yStateDescription == null) {
+                stringResource(R.string.ext_volume_lowest)
+            } else {
+                null
+            },
         steps = (range.roundToInt() - 1).coerceAtLeast(0),
         description = state.a11yContentDescription.ifEmpty { state.label },
         onChange = { viewModel.onValueChanged(state, start + it * range) },

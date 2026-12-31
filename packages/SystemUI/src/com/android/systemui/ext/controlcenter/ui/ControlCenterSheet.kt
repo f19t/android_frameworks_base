@@ -17,6 +17,7 @@
 package com.android.systemui.ext.controlcenter.ui
 
 import android.animation.ValueAnimator
+import android.content.Context
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateDpAsState
@@ -87,6 +88,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.setProgress
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
@@ -109,16 +111,22 @@ import kotlinx.coroutines.launch
  * 创建控制中心底部弹窗。保持与 feature/volume-style 解耦，不跨功能包引用。
  */
 fun SystemUIDialogFactory.createControlCenterDialog(
+    context: Context = this.applicationContext,
     content: @Composable (SystemUIDialog) -> Unit
 ): ComponentSystemUIDialog =
     create(
+        context = context,
         theme = R.style.Theme_SystemUI_BottomSheet,
         refreshBackgroundOnThemeChange = false,
         dialogDelegate = EdgeToEdgeDialogDelegate(),
         content = content,
     )
 
-/** 控制中心共用的底部弹窗容器：弹簧滑入/收起、点击遮罩关闭、下拉关闭与向上 15% 阻力回弹。 */
+/**
+ * 控制中心共用的底部弹窗容器：弹簧滑入/收起、点击遮罩关闭、下拉关闭与向上 15% 阻力回弹。
+ *
+ * 右上角有开关或状态时标题靠左，没有时居中，与音量面板一致。
+ */
 @Composable
 internal fun ControlCenterBottomSheet(
     title: String,
@@ -244,7 +252,12 @@ internal fun ControlCenterBottomSheet(
                         .background(trackOffColor().copy(alpha = 0.65f))
                 )
                 Row(
-                    Modifier.fillMaxWidth().padding(start = 10.dp, end = 6.dp, bottom = 12.dp),
+                    Modifier.fillMaxWidth()
+                        .padding(
+                            start = 10.dp,
+                            end = if (trailingHeader == null) 10.dp else 6.dp,
+                            bottom = 12.dp,
+                        ),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = spacedBy(10.dp),
                 ) {
@@ -254,6 +267,7 @@ internal fun ControlCenterBottomSheet(
                         color = colors.text,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
+                        textAlign = if (trailingHeader == null) TextAlign.Center else TextAlign.Start,
                         style = TextStyle(fontSize = 19.sp, lineHeight = 26.sp, fontWeight = FontWeight.SemiBold),
                     )
                     trailingHeader?.invoke()
@@ -266,8 +280,9 @@ internal fun ControlCenterBottomSheet(
                     content = content,
                 )
                 Row(
-                    Modifier.fillMaxWidth().padding(start = 2.dp, end = 2.dp, top = 16.dp),
-                    horizontalArrangement = spacedBy(10.dp),
+                    Modifier.fillMaxWidth()
+                        .padding(start = 8.dp, end = 8.dp, top = 20.dp, bottom = 4.dp),
+                    horizontalArrangement = spacedBy(12.dp),
                     content = actions,
                 )
             }
@@ -417,7 +432,7 @@ internal fun SheetActionButton(
             color = if (primary) Color.White else colors.text,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
-            style = TextStyle(fontSize = 15.sp, fontWeight = FontWeight.Medium),
+            style = TextStyle(fontSize = 16.sp, fontWeight = FontWeight.Medium),
         )
     }
 }
@@ -539,7 +554,7 @@ internal fun trackOffColor(): Color =
 
 private val SHEET_SHAPE = RoundedCornerShape(32.dp)
 private val OPTION_SHAPE = RoundedCornerShape(18.dp)
-private val MAX_WIDTH = 440.dp
+private val MAX_WIDTH = 480.dp
 private val DEFAULT_SHEET_OFFSET = 320.dp
 private val DISMISS_DRAG_DISTANCE = 110.dp
 private val DISMISS_VELOCITY_DP = 300.dp

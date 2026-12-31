@@ -34,6 +34,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
@@ -187,8 +188,16 @@ fun BottomCard(title: String, onDismiss: () -> Unit, content: @Composable Column
                 .clip(RoundedCornerShape(32.dp))
                 .background(colors.sheet)
                 .semantics { paneTitle = title }
-                .padding(start = 20.dp, top = 26.dp, end = 20.dp, bottom = 20.dp)
+                .padding(start = 20.dp, top = 10.dp, end = 20.dp, bottom = 20.dp)
         ) {
+            // 与控制中心的弹窗相同的拖动条，提示可以下拉关闭
+            Box(
+                Modifier.align(Alignment.CenterHorizontally)
+                    .padding(bottom = 14.dp)
+                    .size(width = 36.dp, height = 4.dp)
+                    .clip(RoundedCornerShape(2.dp))
+                    .background((if (dark) HANDLE_DARK else HANDLE_LIGHT).copy(alpha = 0.65f))
+            )
             Text(
                 title,
                 Modifier.fillMaxWidth(),
@@ -211,12 +220,14 @@ fun LevelRow(
     enabled: Boolean = true,
     /** 不能调节的原因，代替百分比显示。 */
     message: String? = null,
+    /** 代替百分比显示的文字，例如最低档仍会响时写“最低”。 */
+    valueText: String? = null,
     steps: Int = 0,
     description: String = label,
     icon: @Composable () -> Unit,
 ) {
     val colors = ExtColors.current
-    val percent = NumberFormat.getPercentInstance().format(value)
+    val percent = valueText ?: NumberFormat.getPercentInstance().format(value)
     Row(
         Modifier.fillMaxWidth().alpha(if (enabled) 1f else 0.5f),
         horizontalArrangement = spacedBy(14.dp),
@@ -303,5 +314,7 @@ private val DEFAULT_SHEET_OFFSET = 360.dp
 private val DISMISS_DISTANCE = 110.dp
 private val DISMISS_VELOCITY = 300.dp
 private const val OVERDRAG_FACTOR = 0.15f
+private val HANDLE_LIGHT = Color(0xFFC3C8D1)
+private val HANDLE_DARK = Color(0xFF4B505A)
 private val SCRIM_LIGHT = Color(0x6B0A0C12)
 private val SCRIM_DARK = Color(0x99000000)

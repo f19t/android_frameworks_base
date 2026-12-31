@@ -61,6 +61,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -95,6 +96,8 @@ import com.android.systemui.res.R
 fun ControlCenterEditMode(
     viewModel: EditModeViewModel,
     onReset: () -> Unit,
+    /** 已添加、但当前不可用所以没有显示的磁贴。 */
+    hiddenTiles: Set<String>,
     modifier: Modifier = Modifier,
 ) {
     val colors = ExtColors.current
@@ -198,7 +201,12 @@ fun ControlCenterEditMode(
             if (selectedIndex in currentTiles.indices) {
                 val selectedTile = currentTiles[selectedIndex]
                 ReorderBar(
-                    label = selectedTile.label.text,
+                    label =
+                        tileLabel(
+                            selectedTile.tileSpec.spec,
+                            selectedTile.label.text,
+                            LocalResources.current,
+                        ),
                     canMovePrev = selectedIndex > 0,
                     canMoveNext = selectedIndex < currentTiles.lastIndex,
                     onMovePrev = {
@@ -248,10 +256,20 @@ fun ControlCenterEditMode(
                             style = TextStyle(fontSize = 12.sp),
                         )
                     }
+                    val hiddenCount = currentTiles.count { it.tileSpec.spec in hiddenTiles }
+                    if (hiddenCount > 0) {
+                        Text(
+                            stringResource(R.string.ext_cc_hidden_hint, hiddenCount),
+                            color = colors.textSecondary,
+                            modifier = Modifier.padding(horizontal = 6.dp),
+                            style = TextStyle(fontSize = 12.sp, lineHeight = 17.sp),
+                        )
+                    }
                     ReorderableTileGrid(
                         tiles = currentTiles,
                         selectedSpec = selectedSpec,
                         primarySpecs = primarySpecs,
+                        hiddenTiles = hiddenTiles,
                         onReorder = { specs ->
                             selectedSpec = null
                             viewModel.setTiles(specs)
@@ -418,6 +436,7 @@ private fun EditTileGrid(
                         tile = tile,
                         selected = tile.tileSpec == selectedSpec,
                         isPrimary = tile.tileSpec in primarySpecs,
+                        isHidden = false,
                         isCurrentSection = isCurrentSection,
                         onClick = { onTileClick(tile) },
                         onBadgeClick = { onBadgeClick(tile) },
@@ -436,6 +455,7 @@ private fun ReorderableTileGrid(
     tiles: List<EditTileViewModel>,
     selectedSpec: TileSpec?,
     primarySpecs: Set<TileSpec>,
+    hiddenTiles: Set<String>,
     onReorder: (List<TileSpec>) -> Unit,
     onTileClick: (EditTileViewModel) -> Unit,
     onBadgeClick: (EditTileViewModel) -> Unit,
@@ -448,7 +468,8 @@ private fun ReorderableTileGrid(
     var dragged by remember { mutableStateOf<TileSpec?>(null) }
     var dragOffset by remember { mutableStateOf(Offset.Zero) }
     val currentOnReorder by rememberUpdatedState(onReorder)
-    val rowHeight = with(density) { 63.dp + 16.sp.toDp() + REORDER_ROW_GAP }
+    // 图标、名称，再加“主磁贴”“已隐藏”那一行
+    val rowHeight = with(density) { 63.dp + 29.sp.toDp() + REORDER_ROW_GAP }
 
     BoxWithConstraints(Modifier.fillMaxWidth()) {
         val cellWidthPx = constraints.maxWidth.toFloat() / columns
@@ -514,6 +535,7 @@ private fun ReorderableTileGrid(
                         tile = tile,
                         selected = tile.tileSpec == selectedSpec,
                         isPrimary = tile.tileSpec in primarySpecs,
+                        isHidden = tile.tileSpec.spec in hiddenTiles,
                         isCurrentSection = true,
                         onClick = { onTileClick(tile) },
                         onBadgeClick = { onBadgeClick(tile) },
@@ -539,6 +561,7 @@ private fun EditTileItem(
     tile: EditTileViewModel,
     selected: Boolean,
     isPrimary: Boolean,
+    isHidden: Boolean,
     isCurrentSection: Boolean,
     onClick: () -> Unit,
     onBadgeClick: () -> Unit,
@@ -556,6 +579,7 @@ private fun EditTileItem(
         Box(Modifier.size(58.dp), contentAlignment = Alignment.Center) {
             Box(
                 Modifier.fillMaxSize()
+                    .alpha(if (isHidden) 0.4f else 1f)
                     .clip(CircleShape)
                     .background(colors.sheet)
                     .then(
@@ -602,37 +626,32 @@ private fun EditTileItem(
                     )
                 }
             }
-            if (isPrimary) {
-                Box(
-                    Modifier.align(Alignment.BottomCenter)
-                        .offset(y = 4.dp)
-                        .clip(CircleShape)
-                        .background(colors.accent)
-                        .padding(horizontal = 5.dp, vertical = 1.dp)
-                ) {
-                    Text(
-                        stringResource(R.string.ext_cc_primary_tile),
-                        color = Color.White,
-                        style =
-                            TextStyle(
-                                fontSize = 9.sp,
-                                lineHeight = 11.sp,
-                                fontWeight = FontWeight.Medium,
-                            ),
-                    )
-                }
+        }
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            Text(
+                tileLabel(tile.tileSpec.spec, tile.label.text, LocalResources.current),
+                color = colors.text,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                textAlign = TextAlign.Center,
+                style =
+                    TextStyle(fontSize = 12.sp, lineHeight = 16.sp, fontWeight = FontWeight.Medium),
+            )
+            // 放在名称下面，不压住图标
+            if (isPrimary || isHidden) {
+                Text(
+                    stringResource(
+                        if (isPrimary) R.string.ext_cc_primary_tile else R.string.ext_cc_tile_hidden
+                    ),
+                    color = if (isPrimary) colors.accentText else colors.textSecondary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    style = TextStyle(fontSize = 10.sp, lineHeight = 13.sp),
+                )
             }
         }
-        Text(
-            tile.label.text,
-            color = colors.text,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            textAlign = TextAlign.Center,
-            style = TextStyle(fontSize = 12.sp, lineHeight = 16.sp, fontWeight = FontWeight.Medium),
-        )
     }
 }
 
-private val REORDER_ROW_GAP = 14.dp
+private val REORDER_ROW_GAP = 8.dp
 private val DANGER_RED = Color(0xFFD02B22)

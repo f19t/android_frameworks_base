@@ -994,6 +994,7 @@ constructor(
             ControlCenterEditMode(
                 viewModel = viewModel.containerViewModel.editModeViewModel,
                 onReset = controlCenterViewModel::resetTiles,
+                hiddenTiles = controlCenterViewModel.hiddenTiles,
                 modifier = modifier.fillMaxWidth().padding(top = { viewModel.qqsHeaderHeight }),
             )
             return

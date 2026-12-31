@@ -19,6 +19,7 @@ package com.android.systemui.ext.controlcenter.ui
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -409,7 +410,14 @@ private fun WideTile(slot: TileSlot, modifier: Modifier) {
             ) {
                 slot.Icon(Color.White, ControlCenterDimens.TileIcon)
             }
-            Labels(tile.label, tile.secondary)
+            // 蓝牙等磁贴没有连接时系统不给说明，补上开关状态，与旁边的卡片一致
+            val status =
+                when {
+                    tile.secondary.isNotEmpty() || !tile.available -> tile.secondary
+                    tile.active -> stringResource(R.string.ext_cc_on)
+                    else -> stringResource(R.string.ext_cc_off)
+                }
+            Labels(tile.label, status)
         }
     }
 }
@@ -500,11 +508,12 @@ private fun Modifier.tileSemantics(tile: TileUi, toggleable: Boolean) = semantic
 }
 
 @Composable
-private fun Labels(title: String, secondary: String?) {
+private fun Labels(title: String, secondary: String?, marquee: Boolean = false) {
     val colors = ExtColors.current
     Column {
         Text(
             title,
+            if (marquee) Modifier.basicMarquee() else Modifier,
             color = colors.text,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
@@ -703,7 +712,12 @@ private fun MediaCard(media: ExtMedia?, listening: () -> Boolean, modifier: Modi
                     )
                 }
             }
-            Labels(media?.title ?: stringResource(R.string.ext_cc_no_media), media?.subtitle)
+            // 歌名常常放不下，滚动几次显示完整
+            Labels(
+                media?.title ?: stringResource(R.string.ext_cc_no_media),
+                media?.subtitle,
+                marquee = true,
+            )
         }
         Spacer(Modifier.height(14.dp))
         Progress(media, listening)

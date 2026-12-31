@@ -26,6 +26,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
@@ -86,11 +87,14 @@ fun ControlCenterContent(
         context.packageManager.resolveActivity(Intent(AlarmClock.ACTION_SHOW_ALARMS), 0) != null
     }
     // 当前用不了的磁贴（没有 SIM、没有钱包等）不占位置，能用时自动回来，编辑页里仍然看得到
+    val allSlots = remember(others) { others.map { SystemTile(it) } }
     val otherSlots =
-        remember(others) { others.map { SystemTile(it) } }
-            .filter { slot ->
-                key(slot) { slot.state().available } && (hasAlarmApp || slot.spec != "alarm")
-            }
+        allSlots.filter { slot ->
+            key(slot) { slot.state().available } && (hasAlarmApp || slot.spec != "alarm")
+        }
+    // 编辑页要标出哪些被隐藏了
+    val hiddenTiles = (allSlots - otherSlots.toSet()).map { it.spec }.toSet()
+    SideEffect { viewModel.hiddenTiles = hiddenTiles }
 
     val clock by viewModel.clock.collectAsStateWithLifecycle(remember { viewModel.readClock() })
     val media by viewModel.media.collectAsStateWithLifecycle(null)
@@ -221,12 +225,18 @@ private class SystemTile(private val tile: TileViewModel) : TileSlot {
         val resources = LocalResources.current
         return remember(state, resources) {
             val ui = state.toUiState(resources)
+            val label = tileLabel(spec, ui.label, resources)
             TileUi(
-                label = ui.label,
+                label = label,
                 secondary = ui.secondaryLabel,
                 active = ui.visualState == android.service.quicksettings.Tile.STATE_ACTIVE,
                 available = ui.handlesMainClick,
-                description = ui.accessibilityUiState.contentDescription,
+                description =
+                    if (label == ui.label) {
+                        ui.accessibilityUiState.contentDescription
+                    } else {
+                        label
+                    },
                 stateDescription = ui.accessibilityUiState.stateDescription,
                 toggleable = ui.isToggleable,
                 dualTarget = ui.handlesToggleClick,

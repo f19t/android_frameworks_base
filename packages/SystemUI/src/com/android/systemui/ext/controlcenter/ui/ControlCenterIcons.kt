@@ -16,6 +16,7 @@
 
 package com.android.systemui.ext.controlcenter.ui
 
+import android.content.res.Resources
 import com.android.systemui.res.R
 
 /**
@@ -60,4 +61,12 @@ internal fun tileIconRes(spec: String): Int? =
         "reduce_brightness" -> R.drawable.ic_ext_tile_dim
         "onehanded" -> R.drawable.ic_ext_tile_onehand
         else -> null
+    }
+
+/** 系统把勿扰磁贴叫“模式”，看不出用途，没有模式开启时改叫“勿扰”；有模式开启时仍显示它的名字。 */
+internal fun tileLabel(spec: String, label: String, resources: Resources): String =
+    if (spec == "dnd" && label == resources.getString(R.string.quick_settings_modes_label)) {
+        resources.getString(R.string.ext_cc_dnd)
+    } else {
+        label
     }

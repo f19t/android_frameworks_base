@@ -46,4 +46,9 @@
     <string name="ext_cc_primary_tile">Primary</string>
     <string name="ext_cc_move_prev">← Prev</string>
     <string name="ext_cc_move_next">Next →</string>
+    <string name="ext_cc_dnd">Do Not Disturb</string>
+    <string name="ext_cc_on">On</string>
+    <string name="ext_cc_off">Off</string>
+    <string name="ext_cc_tile_hidden">Hidden</string>
+    <string name="ext_cc_hidden_hint">Greyed out: <xliff:g id="count" example="6">%1$d</xliff:g> unavailable right now and hidden from the panel</string>
 </resources>

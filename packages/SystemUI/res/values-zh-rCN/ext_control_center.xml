@@ -44,4 +44,9 @@
     <string name="ext_cc_primary_tile">主磁贴</string>
     <string name="ext_cc_move_prev">← 前移</string>
     <string name="ext_cc_move_next">后移 →</string>
+    <string name="ext_cc_dnd">勿扰</string>
+    <string name="ext_cc_on">已开启</string>
+    <string name="ext_cc_off">已关闭</string>
+    <string name="ext_cc_tile_hidden">已隐藏</string>
+    <string name="ext_cc_hidden_hint">变灰的 <xliff:g id="count" example="6">%1$d</xliff:g> 个当前不可用，控制中心里已隐藏</string>
 </resources>

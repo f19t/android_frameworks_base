@@ -29,6 +29,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
@@ -52,6 +53,7 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -62,6 +64,7 @@ import com.android.systemui.ext.ui.ExtColors
 import com.android.systemui.ext.ui.ExtHaptics
 import com.android.systemui.ext.ui.ExtMotion
 import com.android.systemui.res.R
+import java.text.NumberFormat
 import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.roundToInt
@@ -168,24 +171,6 @@ internal fun ControlCenterBrightnessSheet(
     ControlCenterBottomSheet(
         title = stringResource(R.string.ext_cc_brightness),
         onDismiss = onDismiss,
-        trailingHeader = {
-            Box(
-                Modifier.clip(CircleShape)
-                    .background(colors.fill)
-                    .padding(horizontal = 10.dp, vertical = 4.dp)
-            ) {
-                Text(
-                    "${(visualProgress * 100f).roundToInt()}%",
-                    color = colors.textSecondary,
-                    style =
-                        TextStyle(
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.Medium,
-                            fontFeatureSettings = "tnum",
-                        ),
-                )
-            }
-        },
         actions = {
             SheetActionButton(
                 text = stringResource(R.string.ext_cc_display_settings),
@@ -230,6 +215,15 @@ internal fun ControlCenterBrightnessSheet(
                 },
                 onProgressChanged = { visualProgress = it },
                 modifier = Modifier.weight(1f),
+            )
+            Text(
+                NumberFormat.getPercentInstance().format(visualProgress),
+                // 宽度固定，数字位数变化时滑块不会跟着伸缩
+                Modifier.widthIn(min = 42.dp),
+                color = colors.textSecondary,
+                maxLines = 1,
+                textAlign = TextAlign.End,
+                style = TextStyle(fontSize = 14.sp, fontFeatureSettings = "tnum"),
             )
         }
         Column(Modifier.padding(top = 6.dp)) {

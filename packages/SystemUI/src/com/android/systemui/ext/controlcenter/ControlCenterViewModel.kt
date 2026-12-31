@@ -22,6 +22,9 @@ import android.content.IntentFilter
 import android.media.AudioManager
 import android.provider.Settings
 import android.text.format.DateFormat
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import com.android.settingslib.volume.data.repository.AudioRepository
 import com.android.settingslib.volume.domain.interactor.AudioVolumeInteractor
 import com.android.settingslib.volume.shared.model.AudioStream
@@ -95,6 +98,9 @@ constructor(
         }
         scope.launch { mediaSource.current.collect { latestMediaPackage = it?.packageName } }
     }
+
+    /** 已添加、但因当前不可用而没有显示的磁贴。 */
+    internal var hiddenTiles by mutableStateOf(emptySet<String>())
 
     val media: Flow<ExtMedia?> = mediaSource.current
 

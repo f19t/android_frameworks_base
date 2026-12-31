@@ -46,6 +46,9 @@ import com.android.systemui.dagger.SysUISingleton
 import com.android.systemui.dagger.qualifiers.Application
 import com.android.systemui.dagger.qualifiers.Background
 import com.android.systemui.dagger.qualifiers.Main
+import com.android.systemui.ext.controlcenter.ControlCenter
+import com.android.systemui.ext.controlcenter.ui.ControlCenterModesSheet
+import com.android.systemui.ext.controlcenter.ui.createControlCenterDialog
 import com.android.systemui.plugins.ActivityStarter
 import com.android.systemui.qs.tiles.dialog.QSEnableDndDialogMetricsLogger
 import com.android.systemui.res.R
@@ -92,8 +95,20 @@ constructor(
         }
 
         currentDialog =
-            sysuiDialogFactory.create(context = shadeDisplayContextRepository.context) {
-                ModesDialogContent(it)
+            if (ControlCenter.enabled) {
+                sysuiDialogFactory.createControlCenterDialog(
+                    context = shadeDisplayContextRepository.context
+                ) { dialog ->
+                    ControlCenterModesSheet(
+                        viewModel = viewModel.get(),
+                        onMoreSettings = { openSettings(dialog) },
+                        onDismiss = { dialog.dismiss() },
+                    )
+                }
+            } else {
+                sysuiDialogFactory.create(context = shadeDisplayContextRepository.context) {
+                    ModesDialogContent(it)
+                }
             }
         currentDialog
             ?.lifecycle
@@ -162,6 +177,12 @@ constructor(
             // Create the dialog if necessary
             if (currentDialog == null) {
                 createDialog()
+            }
+
+            // 控制中心的弹窗铺满屏幕、没有窗口背景，不能用系统的展开动画，它自己从底部滑出
+            if (ControlCenter.enabled) {
+                currentDialog!!.show()
+                return@withContext
             }
 
             expandable
