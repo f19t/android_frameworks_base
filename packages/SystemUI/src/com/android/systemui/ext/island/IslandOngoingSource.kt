@@ -107,7 +107,7 @@ constructor(
             }
         }
 
-    /** 应用发布的实时活动，例如导航、打车、计时。万能上岛最多同时显示 3 张，其他应用每包名 1 张。 */
+    /** 应用发布的实时活动，例如导航、打车、计时。数量做了限制，避免个别应用刷屏。 */
     val liveUpdates: Flow<List<IslandItem>> =
         combine(
                 notificationChipsInteractor.allNotificationChips,
@@ -137,7 +137,8 @@ constructor(
                         .take(MAX_EXT_ISLAND_CARDS)
                 val otherEntries =
                     otherModels
-                        .distinctBy { it.packageName }
+                        .groupBy { it.packageName }
+                        .flatMap { it.value.take(MAX_CARDS_PER_APP) }
                         .map { model -> Triple(model, entrySbn(model.key), 0) }
                 withContext(backgroundDispatcher) {
                     (extEntries + otherEntries).map { (model, sbn, _) ->
@@ -383,7 +384,8 @@ constructor(
         const val EXTRA_EXT_CATEGORY = "org.f19t.island.CATEGORY"
         const val EXTRA_EXT_PRIORITY = "org.f19t.island.PRIORITY"
         const val EXTRA_EXT_ACCEPT_ACTION_INDEX = "org.f19t.island.ACCEPT_ACTION_INDEX"
-        const val MAX_EXT_ISLAND_CARDS = 3
+        const val MAX_EXT_ISLAND_CARDS = 6
+        const val MAX_CARDS_PER_APP = 3
     }
 }
 

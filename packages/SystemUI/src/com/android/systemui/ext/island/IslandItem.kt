@@ -115,8 +115,6 @@ data class IslandMedia(
 /** 灵动岛不分深浅色，始终是黑底。数值来自主仓库 docs/视觉规范.md。 */
 object IslandColors {
     val Surface = Color(0xFF000000)
-    val Card = Color(0xFF121316)
-    val Outline = Color(0x1AFFFFFF)
     val Text = Color(0xFFF1F2F5)
     val TextSecondary = Color(0xFFA2A8B3)
     val Button = Color(0xFF2A2D33)

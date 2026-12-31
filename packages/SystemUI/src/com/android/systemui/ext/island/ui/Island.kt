@@ -22,17 +22,22 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.animateIntAsState
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicText
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
@@ -44,6 +49,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.TransformOrigin
@@ -54,13 +60,17 @@ import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntRect
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.util.lerp
 import com.android.systemui.ext.island.IslandColors
 import com.android.systemui.ext.island.IslandItem
@@ -68,6 +78,7 @@ import com.android.systemui.ext.island.IslandStatusBarSpace
 import com.android.systemui.ext.ui.ExtHaptics
 import com.android.systemui.ext.ui.ExtMotion
 import com.android.systemui.ext.ui.extPressScale
+import com.android.systemui.res.R
 import kotlin.math.roundToInt
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
@@ -125,6 +136,10 @@ fun Island(
     val view = LocalView.current
     val windowReady = state.windowHeight > state.collapsedWindowHeight
     val wantExpanded = show && state.expanded && windowReady
+
+    // 点“还有 N 个”后显示全部，收起时复位
+    var showAll by remember { mutableStateOf(false) }
+    LaunchedEffect(state.expanded) { if (!state.expanded) showAll = false }
 
     val appear = remember { Animatable(0f) }
     val expand = remember { Animatable(0f) }
@@ -232,54 +247,74 @@ fun Island(
                 ) {
                     others.firstOrNull()?.let { SecondaryContent(it) }
                 }
-                others.take(MAX_CARDS - 1).forEachIndexed { index, item ->
-                    Box(
-                        Modifier.extPressScale(state.expanded && item.onOpen != null)
-                            .graphicsLayer {
-                                val start = 0.25f + index * 0.13f
-                                val p = ((expand.value - start) / (1f - start)).coerceIn(0f, 1f)
-                                alpha = p
-                                translationY = -24.dp.toPx() * (1f - p)
-                            }
-                            .clip(RoundedCornerShape(IslandDimens.CardRadius))
-                            .background(IslandColors.Card)
-                            .border(
-                                1.dp,
-                                IslandColors.Outline,
-                                RoundedCornerShape(IslandDimens.CardRadius),
-                            )
-                            .combinedClickable(
-                                interactionSource = remember { MutableInteractionSource() },
-                                indication = null,
-                                enabled =
-                                    state.expanded &&
-                                        (item.onOpen != null ||
-                                            (item.onOpenFreeform != null &&
-                                                com.android.wm.shell.ext.freeform
-                                                    .ExtFreeformBridge.isEnabled())),
-                                onClick = {
-                                    if (item.onOpen != null) {
-                                        ExtHaptics.click(view)
-                                        item.onOpen.invoke()
-                                        onExpandedChange(false)
-                                    }
-                                },
-                                onLongClick =
-                                    if (item.onOpenFreeform != null &&
-                                        com.android.wm.shell.ext.freeform.ExtFreeformBridge
-                                            .isEnabled()
-                                    ) {
-                                        {
-                                            ExtHaptics.longPress(view)
-                                            item.onOpenFreeform.invoke()
-                                            onExpandedChange(false)
-                                        }
-                                    } else {
-                                        null
-                                    },
-                            )
+                if (others.isNotEmpty()) {
+                    // 活动多或横屏放不下时可以上下滑动
+                    Column(
+                        Modifier.verticalScroll(rememberScrollState()),
+                        verticalArrangement = Arrangement.spacedBy(IslandDimens.CardGap),
+                        horizontalAlignment = Alignment.CenterHorizontally,
                     ) {
-                        if (expand.value > 0f || wantExpanded) CardContent(item, running = wantExpanded)
+                        val limit = if (showAll) others.size else MAX_CARDS - 1
+                        others.take(limit).forEachIndexed { index, item ->
+                            Box(
+                                Modifier.fillMaxWidth()
+                                    .extPressScale(state.expanded && item.onOpen != null)
+                                    .graphicsLayer {
+                                        val start = 0.25f + index * 0.13f
+                                        val p = ((expand.value - start) / (1f - start)).coerceIn(0f, 1f)
+                                        alpha = p
+                                        translationY = -24.dp.toPx() * (1f - p)
+                                    }
+                                    .clip(RoundedCornerShape(IslandDimens.CardRadius))
+                                    .background(IslandColors.Surface)
+                                    .combinedClickable(
+                                        interactionSource = remember { MutableInteractionSource() },
+                                        indication = null,
+                                        enabled =
+                                            state.expanded &&
+                                                (item.onOpen != null ||
+                                                    (item.onOpenFreeform != null &&
+                                                        com.android.wm.shell.ext.freeform
+                                                            .ExtFreeformBridge.isEnabled())),
+                                        onClick = {
+                                            if (item.onOpen != null) {
+                                                ExtHaptics.click(view)
+                                                item.onOpen.invoke()
+                                                onExpandedChange(false)
+                                            }
+                                        },
+                                        onLongClick =
+                                            if (item.onOpenFreeform != null &&
+                                                com.android.wm.shell.ext.freeform.ExtFreeformBridge
+                                                    .isEnabled()
+                                            ) {
+                                                {
+                                                    ExtHaptics.longPress(view)
+                                                    item.onOpenFreeform.invoke()
+                                                    onExpandedChange(false)
+                                                }
+                                            } else {
+                                                null
+                                            },
+                                    )
+                            ) {
+                                if (expand.value > 0f || wantExpanded) CardContent(item, running = wantExpanded)
+                            }
+                        }
+                        val hidden = others.size - limit
+                        if (hidden > 0) {
+                            MoreButton(
+                                hidden,
+                                enabled = state.expanded,
+                                modifier =
+                                    Modifier.graphicsLayer {
+                                        alpha = ((expand.value - 0.5f) / 0.5f).coerceIn(0f, 1f)
+                                    },
+                            ) {
+                                ExtHaptics.click(view)
+                                showAll = true
+                            }
+                        }
                     }
                 }
             },
@@ -305,8 +340,20 @@ fun Island(
             val main = measurables[0].measure(loose)
             val pillHeight = IslandDimens.PillHeight.roundToPx()
             val secondary = measurables[1].measure(Constraints())
+            val restTop =
+                IslandDimens.CardTop.roundToPx() + main.height + IslandDimens.CardGap.roundToPx()
             val rest =
-                measurables.drop(2).map { it.measure(Constraints.fixedWidth(cardWidth)) }
+                measurables
+                    .getOrNull(2)
+                    ?.measure(
+                        Constraints(
+                            minWidth = cardWidth,
+                            maxWidth = cardWidth,
+                            maxHeight =
+                                (constraints.maxHeight - restTop - BottomInset.roundToPx())
+                                    .coerceAtLeast(0),
+                        )
+                    )
 
             layout(constraints.maxWidth, constraints.maxHeight) {
                 val pillTop = state.anchorCenterY - pillHeight / 2
@@ -322,15 +369,44 @@ fun Island(
                     )
                 }
                 if (p > 0f) {
-                    var y = top + main.height + IslandDimens.CardGap.roundToPx()
-                    rest.forEach {
-                        it.place((screenCenter - cardWidth / 2f).roundToInt(), y)
-                        y += it.height + IslandDimens.CardGap.roundToPx()
-                    }
+                    rest?.place(
+                        (screenCenter - cardWidth / 2f).roundToInt(),
+                        top + main.height + IslandDimens.CardGap.roundToPx(),
+                    )
                 }
                 main.place((centerX - main.width / 2f).roundToInt(), top)
             }
         }
+    }
+}
+
+/** 卡片下面的“还有 N 个”，点一下显示其余的活动。 */
+@Composable
+private fun MoreButton(
+    count: Int,
+    enabled: Boolean,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit,
+) {
+    Box(
+        modifier
+            .extPressScale(enabled)
+            .clip(CircleShape)
+            .background(IslandColors.Surface)
+            .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
+            .heightIn(min = 40.dp)
+            .padding(horizontal = 20.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        BasicText(
+            stringResource(R.string.ext_island_more, count),
+            style =
+                TextStyle(
+                    color = IslandColors.Text,
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.Medium,
+                ),
+        )
     }
 }
 
@@ -476,4 +552,7 @@ private val MaxCardWidth = 420.dp
 private val DismissDistance = 48.dp
 private val DismissVelocity = 300.dp
 private const val OVERDRAG_FACTOR = 0.15f
+/** 展开后离屏幕底部的距离，避开手势条。 */
+private val BottomInset = 32.dp
+/** 展开时直接显示的卡片数，其余的收在“还有 N 个”里。 */
 private const val MAX_CARDS = 3

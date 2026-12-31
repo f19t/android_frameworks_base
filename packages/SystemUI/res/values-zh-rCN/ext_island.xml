@@ -17,4 +17,5 @@
     <string name="ext_island_headset">耳机已连接</string>
     <string name="ext_island_torch">手电筒已打开</string>
     <string name="ext_island_torch_short">开</string>
+    <string name="ext_island_more">还有 <xliff:g id="count" example="2">%1$d</xliff:g> 个</string>
 </resources>
