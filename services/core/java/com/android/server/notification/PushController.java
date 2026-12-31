@@ -51,7 +51,6 @@ import android.util.ArraySet;
 import android.util.AtomicFile;
 import android.util.Slog;
 import android.util.SparseArray;
-import android.util.SparseIntArray;
 
 import com.android.internal.R;
 import com.android.internal.annotations.GuardedBy;
@@ -80,7 +79,10 @@ import java.util.concurrent.ConcurrentHashMap;
 
 /**
  * 国内推送控制器：管理小米推送服务端（com.xiaomi.xmsf）代发通知校验、
- * Level 0/1 属性伪装规则下发（coreSettings）以及与墓碑控制器的短时唤醒联动。
+ * 伪装成小米手机的规则下发（coreSettings）以及与墓碑控制器的短时唤醒联动。
+ *
+ * <p>所有第三方应用默认伪装，也都允许由 xmsf 代发通知，只保存用户设为不伪装的应用。系统应用和
+ * {@link #EXEMPT_PACKAGES} 始终不参与。没有安装 xmsf 的用户不伪装，否则应用会各自保持小米长连接。
  *
  * <p>规则仅保存在 {@code /data/system_de/0/ext_push.json}，不写入 {@code Settings.Secure}。
  * 签名证书 SHA-256 指纹来自资源 {@code config_ext_push_xmsf_cert_sha256}（公开 fork 默认为空，
@@ -98,28 +100,16 @@ public final class PushController extends IPushManager.Stub {
 
     /** 透传消息拉起目标应用后的短时临时解冻时长。 */
     public static final long TEMP_UNFREEZE_DURATION_MS = 8_000L;
-    /** 同一目标 UID 的短时电源豁免限流间隔。 */
-    private static final long TEMP_ALLOWLIST_RATE_LIMIT_MS = 10_000L;
+    /** 同一目标 UID 的短时电源豁免限流间隔。必须明显短于豁免时长，否则连续消息之间会出现空档。 */
+    private static final long TEMP_ALLOWLIST_RATE_LIMIT_MS = 3_000L;
+    /** 批量安装应用时合并重建快照。 */
+    private static final long REBUILD_DELAY_MS = 300L;
 
-    /** 银行、支付及系统关键包：硬禁止伪装（Level 1/2）。 */
-    private static final Set<String> PROTECTED_PACKAGES = new ArraySet<>(Arrays.asList(
-            "com.eg.android.AlipayGphone",
-            "com.unionpay",
-            "com.icbc",
-            "com.android.bankabc",
-            "com.chinamworld.main",
-            "com.chinamworld.bocmbci",
-            "com.bankcomm.Bankcomm",
-            "com.yitong.mbank.psbc",
-            "cmb.pb",
-            "com.pingan.paces.ccms",
-            "com.cib.cibmb",
-            "com.ecitic.bank.mobile",
-            "com.cebbank.mobile.cemb",
-            "cn.com.spdb.mobilebank.per",
-            "com.hxb.mobile.client",
-            "cn.com.cmbc.newmbank",
-            "com.cgbchina.xpt",
+    /** 规则文件的格式版本。没有版本号的旧文件记录的是“加入名单”，与现在的含义相反，直接忽略。 */
+    private static final int STORE_VERSION = 2;
+
+    /** 即使不是系统应用也不伪装、不代发的包。 */
+    private static final Set<String> EXEMPT_PACKAGES = new ArraySet<>(Arrays.asList(
             "com.google.android.gms",
             "com.google.android.gsf",
             "com.android.vending",
@@ -151,28 +141,61 @@ public final class PushController extends IPushManager.Stub {
         }
     }
 
-    private static final class Rule {
-        final boolean allowDelegate;
-        final int spoofLevel;
+    /** 供系统服务持锁时读取的只读快照，整体替换。 */
+    private static final class Snapshot {
+        static final Snapshot EMPTY = new Snapshot(IPushManager.XMSF_MISSING,
+                Collections.emptySet(), Collections.emptySet(), Collections.emptySet(),
+                Collections.emptySet(), new SparseArray<>());
 
-        Rule(boolean allowDelegate, int spoofLevel) {
-            this.allowDelegate = allowDelegate;
-            this.spoofLevel = spoofLevel;
+        final int xmsfState;
+        final Set<Integer> verifiedXmsfUids;
+        /** 装有 xmsf 的用户。 */
+        final Set<Integer> xmsfUserIds;
+        /** 系统应用和 {@link #EXEMPT_PACKAGES} 的 appId，各用户相同。 */
+        final Set<Integer> exemptAppIds;
+        final Set<Integer> excludedUids;
+        /** 已安装的第三方应用。 */
+        final SparseArray<Set<String>> packagesByUid;
+
+        Snapshot(int xmsfState, Set<Integer> verifiedXmsfUids, Set<Integer> xmsfUserIds,
+                Set<Integer> exemptAppIds, Set<Integer> excludedUids,
+                SparseArray<Set<String>> packagesByUid) {
+            this.xmsfState = xmsfState;
+            this.verifiedXmsfUids = verifiedXmsfUids;
+            this.xmsfUserIds = xmsfUserIds;
+            this.exemptAppIds = exemptAppIds;
+            this.excludedUids = excludedUids;
+            this.packagesByUid = packagesByUid;
+        }
+
+        /** 刚安装、还没进快照的应用按默认值处理，所以判断的是“不在排除范围内”。 */
+        boolean shouldSpoof(int uid) {
+            return xmsfUserIds.contains(UserHandle.getUserId(uid))
+                    && !exemptAppIds.contains(UserHandle.getAppId(uid))
+                    && !excludedUids.contains(uid);
+        }
+
+        /** 已验签的 xmsf 是否可以代这个应用操作：同一用户，且是第三方应用。 */
+        boolean isDelegateTarget(int xmsfUid, @Nullable String targetPkg, int targetUid) {
+            if (targetPkg == null || !verifiedXmsfUids.contains(xmsfUid)
+                    || UserHandle.getUserId(xmsfUid) != UserHandle.getUserId(targetUid)) {
+                return false;
+            }
+            final Set<String> packages = packagesByUid.get(targetUid);
+            return packages != null && packages.contains(targetPkg);
         }
     }
 
     private static volatile PushController sInstance;
     private static volatile boolean sActive = false;
-    private static volatile boolean sXmsfInstalled = false;
-    private static volatile boolean sXmsfVerified = false;
-    private static volatile Set<Integer> sVerifiedXmsfUids = Collections.emptySet();
-    private static volatile Set<Integer> sDelegateAllowedUids = Collections.emptySet();
-    private static volatile SparseArray<String> sUidToPackage = new SparseArray<>();
-    private static volatile SparseIntArray sUidSpoofLevels = new SparseIntArray();
+    private static volatile Snapshot sSnapshot = Snapshot.EMPTY;
 
     private static final ConcurrentHashMap<Integer, Long> sTempUnfreezeUntilMs =
             new ConcurrentHashMap<>();
     private static final ConcurrentHashMap<Integer, Long> sLastTempAllowlistMs =
+            new ConcurrentHashMap<>();
+    /** 最近一次由 xmsf 唤醒的时间，只保存在内存里，供设置页显示。 */
+    private static final ConcurrentHashMap<Integer, Long> sLastPushTimeMs =
             new ConcurrentHashMap<>();
 
     private final Context mContext;
@@ -181,7 +204,13 @@ public final class PushController extends IPushManager.Stub {
     private final Object mLock = new Object();
 
     @GuardedBy("mLock")
-    private final Map<AppKey, Rule> mRules = new ArrayMap<>();
+    private final Set<AppKey> mExcluded = new ArraySet<>();
+
+    private final Runnable mRebuildRunnable = () -> {
+        synchronized (mLock) {
+            rebuildSnapshotLocked();
+        }
+    };
 
     private PushController(@NonNull Context context) {
         mContext = context;
@@ -246,18 +275,18 @@ public final class PushController extends IPushManager.Stub {
                 if (pkg == null) return;
                 final String action = intent.getAction();
                 final boolean replacing = intent.getBooleanExtra(Intent.EXTRA_REPLACING, false);
-                final int userId = getSendingUserId();
-                synchronized (mLock) {
-                    if (Intent.ACTION_PACKAGE_REMOVED.equals(action) && !replacing) {
-                        if (mRules.remove(new AppKey(pkg, userId)) != null) {
+                if (Intent.ACTION_PACKAGE_REMOVED.equals(action)) {
+                    if (replacing) return;
+                    synchronized (mLock) {
+                        if (mExcluded.remove(new AppKey(pkg, getSendingUserId()))) {
                             saveLocked();
                         }
                     }
-                    if (XMSF_PACKAGE.equals(pkg)
-                            || hasRuleForPackageLocked(pkg, userId)) {
-                        rebuildSnapshotLocked();
-                    }
+                } else if (Intent.ACTION_PACKAGE_CHANGED.equals(action)
+                        && !XMSF_PACKAGE.equals(pkg)) {
+                    return;
                 }
+                scheduleRebuild();
             }
         }, UserHandle.ALL, pkgFilter, null, mBgHandler);
 
@@ -265,19 +294,17 @@ public final class PushController extends IPushManager.Stub {
         mContext.registerReceiverAsUser(new BroadcastReceiver() {
             @Override
             public void onReceive(Context context, Intent intent) {
-                synchronized (mLock) {
-                    rebuildSnapshotLocked();
-                }
+                scheduleRebuild();
             }
         }, UserHandle.ALL, userFilter, null, mBgHandler);
     }
 
-    @GuardedBy("mLock")
-    private boolean hasRuleForPackageLocked(String pkg, int userId) {
-        return mRules.containsKey(new AppKey(pkg, userId));
+    private void scheduleRebuild() {
+        mBgHandler.removeCallbacks(mRebuildRunnable);
+        mBgHandler.postDelayed(mRebuildRunnable, REBUILD_DELAY_MS);
     }
 
-    private void updateActiveState(boolean stopSpoofedOnDisable) {
+    private void updateActiveState(boolean refreshApps) {
         final ContentResolver resolver = mContext.getContentResolver();
         final boolean masterOn = Settings.Secure.getIntForUser(
                 resolver, KEY_MASTER, 1, UserHandle.USER_SYSTEM) != 0;
@@ -286,17 +313,24 @@ public final class PushController extends IPushManager.Stub {
         final boolean next = masterOn && pushOn;
         final boolean prev = sActive;
         sActive = next;
-        if (prev && !next && stopSpoofedOnDisable) {
-            final List<AppKey> toStop = new ArrayList<>();
-            synchronized (mLock) {
-                for (Map.Entry<AppKey, Rule> e : mRules.entrySet()) {
-                    if (e.getValue().spoofLevel > PushApp.SPOOF_NONE) {
-                        toStop.add(e.getKey());
-                    }
+        if (prev != next && refreshApps) {
+            killBackgroundApps();
+        }
+    }
+
+    /** 开关变化后结束后台的第三方应用，下次启动时生效。正在使用的不动，等用户自己重新打开。 */
+    private void killBackgroundApps() {
+        final Snapshot snapshot = sSnapshot;
+        for (int i = 0; i < snapshot.packagesByUid.size(); i++) {
+            final int uid = snapshot.packagesByUid.keyAt(i);
+            if (!snapshot.shouldSpoof(uid)) continue;
+            for (String pkg : snapshot.packagesByUid.valueAt(i)) {
+                try {
+                    ActivityManager.getService()
+                            .killBackgroundProcesses(pkg, UserHandle.getUserId(uid));
+                } catch (RemoteException e) {
+                    Slog.w(TAG, "Failed to kill background " + pkg, e);
                 }
-            }
-            for (AppKey key : toStop) {
-                forceStopPackage(key.packageName, key.userId);
             }
         }
     }
@@ -304,20 +338,20 @@ public final class PushController extends IPushManager.Stub {
     // ==================== 静态无锁快速路径（供 AMS/NMS/Tombstone 调用） ====================
 
     /**
-     * 随进程启动下发 Level 1 属性伪装级别。
-     * 已验签的 xmsf 自身也会收到 MIUI 版本号，使其走 notifyAsPackage 建渠道分支。
+     * 随进程启动下发伪装级别。
+     * 已验签的 xmsf 自身只收到 MIUI 版本号，使其走 notifyAsPackage 建渠道分支。
      */
     public static Bundle addAppSettings(int uid, Bundle coreSettings) {
-        if (!sActive || uid < Process.FIRST_APPLICATION_UID) {
+        if (!sActive || UserHandle.getAppId(uid) < Process.FIRST_APPLICATION_UID) {
             return coreSettings;
         }
-        int level = PushApp.SPOOF_NONE;
-        if (sVerifiedXmsfUids.contains(uid)) {
-            level = PushApp.SPOOF_MIUI_VERSION;
+        final Snapshot snapshot = sSnapshot;
+        final int level;
+        if (snapshot.verifiedXmsfUids.contains(uid)) {
+            level = PushSpoof.LEVEL_MIUI_VERSION;
+        } else if (snapshot.shouldSpoof(uid)) {
+            level = PushSpoof.LEVEL_XIAOMI;
         } else {
-            level = sUidSpoofLevels.get(uid, PushApp.SPOOF_NONE);
-        }
-        if (level < PushApp.SPOOF_MIUI_VERSION) {
             return coreSettings;
         }
         final Bundle settings = new Bundle(coreSettings);
@@ -327,23 +361,14 @@ public final class PushController extends IPushManager.Stub {
 
     /**
      * 五重校验：功能开启 + 调用包名为 xmsf + 已通过系统应用与证书 SHA-256 校验
-     * + 同用户 + 目标 UID 在允许名单内且与 targetPkg 精确匹配。
+     * + 同用户 + 目标是第三方应用且包名与 UID 相符。
      */
     public static boolean canDelegateNotification(
             @Nullable String callingPkg, int callingUid,
             @Nullable String targetPkg, int targetUid, int userId) {
-        if (!sActive || !XMSF_PACKAGE.equals(callingPkg) || targetPkg == null) {
-            return false;
-        }
-        if (!sVerifiedXmsfUids.contains(callingUid)) {
-            return false;
-        }
-        if (UserHandle.getUserId(callingUid) != userId
-                || UserHandle.getUserId(targetUid) != userId) {
-            return false;
-        }
-        return sDelegateAllowedUids.contains(targetUid)
-                && targetPkg.equals(sUidToPackage.get(targetUid));
+        return sActive && XMSF_PACKAGE.equals(callingPkg)
+                && UserHandle.getUserId(targetUid) == userId
+                && sSnapshot.isDelegateTarget(callingUid, targetPkg, targetUid);
     }
 
     /**
@@ -358,25 +383,16 @@ public final class PushController extends IPushManager.Stub {
 
     /**
      * 供 TombstoneController.shouldAllowAssociationLocked 调用：
-     * 已验签的 xmsf 拉起或绑定允许名单内的目标应用时放行，并记录短时临时解冻窗口。
+     * 已验签的 xmsf 拉起或绑定第三方应用时放行，并记录短时临时解冻窗口。
      */
     public static boolean shouldAllowXmsfWakeup(
             int callerUid, @Nullable String targetPkg, int targetUid) {
-        if (!sActive || targetPkg == null) {
+        if (!sActive || !sSnapshot.isDelegateTarget(callerUid, targetPkg, targetUid)) {
             return false;
         }
-        if (!sVerifiedXmsfUids.contains(callerUid)) {
-            return false;
-        }
-        if (UserHandle.getUserId(callerUid) != UserHandle.getUserId(targetUid)) {
-            return false;
-        }
-        if (!sDelegateAllowedUids.contains(targetUid)
-                || !targetPkg.equals(sUidToPackage.get(targetUid))) {
-            return false;
-        }
-        final long now = SystemClock.elapsedRealtime();
-        sTempUnfreezeUntilMs.put(targetUid, now + TEMP_UNFREEZE_DURATION_MS);
+        sTempUnfreezeUntilMs.put(
+                targetUid, SystemClock.elapsedRealtime() + TEMP_UNFREEZE_DURATION_MS);
+        sLastPushTimeMs.put(targetUid, System.currentTimeMillis());
         return true;
     }
 
@@ -416,91 +432,63 @@ public final class PushController extends IPushManager.Stub {
     }
 
     @Override
-    public boolean isXmsfInstalled() {
+    public int getXmsfState() {
         enforcePlatformCaller();
-        return sXmsfInstalled;
-    }
-
-    @Override
-    public boolean isXmsfVerified() {
-        enforcePlatformCaller();
-        return sXmsfVerified;
+        return sSnapshot.xmsfState;
     }
 
     @Override
     public List<PushApp> getApps() {
         enforcePlatformCaller();
-        final List<PushApp> out = new ArrayList<>();
+        final Map<AppKey, PushApp> out = new ArrayMap<>();
         synchronized (mLock) {
-            for (Map.Entry<AppKey, Rule> e : mRules.entrySet()) {
-                final PushApp app = new PushApp();
-                app.packageName = e.getKey().packageName;
-                app.userId = e.getKey().userId;
-                app.allowDelegate = e.getValue().allowDelegate;
-                app.spoofLevel = e.getValue().spoofLevel;
-                out.add(app);
+            for (AppKey key : mExcluded) {
+                obtainApp(out, key).excluded = true;
             }
         }
-        return out;
+        final Snapshot snapshot = sSnapshot;
+        for (Map.Entry<Integer, Long> e : sLastPushTimeMs.entrySet()) {
+            final int uid = e.getKey();
+            final Set<String> packages = snapshot.packagesByUid.get(uid);
+            if (packages == null) continue;
+            for (String pkg : packages) {
+                obtainApp(out, new AppKey(pkg, UserHandle.getUserId(uid))).lastPushTime =
+                        e.getValue();
+            }
+        }
+        return new ArrayList<>(out.values());
+    }
+
+    private static PushApp obtainApp(Map<AppKey, PushApp> map, AppKey key) {
+        return map.computeIfAbsent(key, k -> {
+            final PushApp app = new PushApp();
+            app.packageName = k.packageName;
+            app.userId = k.userId;
+            return app;
+        });
     }
 
     @Override
-    public void setAppRule(
-            @NonNull String packageName, int userId, boolean allowDelegate, int spoofLevel) {
+    public void setAppExcluded(@NonNull String packageName, int userId, boolean excluded) {
         enforcePlatformCaller();
         if (packageName == null || packageName.isEmpty()) {
             throw new IllegalArgumentException("packageName is empty");
         }
-        if (spoofLevel < PushApp.SPOOF_NONE || spoofLevel > PushApp.SPOOF_MIUI_VERSION) {
-            throw new IllegalArgumentException("unsupported spoofLevel: " + spoofLevel);
-        }
-        if (spoofLevel > PushApp.SPOOF_NONE && PROTECTED_PACKAGES.contains(packageName)) {
-            throw new IllegalArgumentException("protected package cannot be spoofed: "
-                    + packageName);
-        }
-        final boolean spoofChanged;
-        synchronized (mLock) {
-            final AppKey key = new AppKey(packageName, userId);
-            final Rule prev = mRules.get(key);
-            final int prevSpoof = prev != null ? prev.spoofLevel : PushApp.SPOOF_NONE;
-            if (!allowDelegate && spoofLevel == PushApp.SPOOF_NONE) {
-                mRules.remove(key);
-            } else {
-                mRules.put(key, new Rule(allowDelegate, spoofLevel));
-            }
-            spoofChanged = prevSpoof != spoofLevel;
-            rebuildSnapshotLocked();
-            saveLocked();
-        }
-        if (spoofChanged && sActive) {
-            forceStopPackage(packageName, userId);
-        }
-    }
-
-    @Override
-    public void removeApp(@NonNull String packageName, int userId) {
-        enforcePlatformCaller();
-        if (packageName == null || packageName.isEmpty()) {
-            return;
-        }
-        final boolean hadSpoof;
-        synchronized (mLock) {
-            final Rule removed = mRules.remove(new AppKey(packageName, userId));
-            hadSpoof = removed != null && removed.spoofLevel > PushApp.SPOOF_NONE;
-            if (removed != null) {
+        final AppKey key = new AppKey(packageName, userId);
+        final long token = Binder.clearCallingIdentity();
+        try {
+            synchronized (mLock) {
+                final boolean changed = excluded ? mExcluded.add(key) : mExcluded.remove(key);
+                if (!changed) return;
                 rebuildSnapshotLocked();
                 saveLocked();
             }
+            if (sActive) {
+                forceStopPackage(packageName, userId);
+            }
+        } finally {
+            Binder.restoreCallingIdentity(token);
         }
-        if (hadSpoof && sActive) {
-            forceStopPackage(packageName, userId);
-        }
-    }
-
-    @Override
-    public boolean isProtectedPackage(@NonNull String packageName) {
-        enforcePlatformCaller();
-        return packageName != null && PROTECTED_PACKAGES.contains(packageName);
     }
 
     // ==================== 验签、快照与持久化 ====================
@@ -531,61 +519,68 @@ public final class PushController extends IPushManager.Stub {
         final UserManager um = mContext.getSystemService(UserManager.class);
         final List<UserInfo> users = um != null ? um.getUsers() : Collections.emptyList();
 
-        boolean installed = false;
+        // 停用或对该用户卸载的系统应用也要认出来，它们以后可能重新启用
+        final int flags = PackageManager.MATCH_DIRECT_BOOT_AWARE
+                | PackageManager.MATCH_DIRECT_BOOT_UNAWARE
+                | PackageManager.MATCH_DISABLED_COMPONENTS
+                | PackageManager.MATCH_UNINSTALLED_PACKAGES;
         final Set<Integer> verifiedXmsf = new ArraySet<>();
+        final Set<Integer> xmsfUsers = new ArraySet<>();
+        final Set<Integer> exemptAppIds = new ArraySet<>();
+        final Set<Integer> excludedUids = new ArraySet<>();
+        final SparseArray<Set<String>> packagesByUid = new SparseArray<>();
         for (UserInfo user : users) {
-            try {
-                final PackageInfo pi = pm.getPackageInfoAsUser(
-                        XMSF_PACKAGE,
-                        PackageManager.GET_SIGNING_CERTIFICATES
-                                | PackageManager.MATCH_DIRECT_BOOT_AUTO,
-                        user.id);
-                if (pi == null || pi.applicationInfo == null) {
+            for (ApplicationInfo info : pm.getInstalledApplicationsAsUser(flags, user.id)) {
+                final boolean installed = (info.flags & ApplicationInfo.FLAG_INSTALLED) != 0;
+                if (XMSF_PACKAGE.equals(info.packageName) && installed && info.enabled) {
+                    xmsfUsers.add(user.id);
+                    if (isVerifiedXmsf(pm, info, user.id)) {
+                        verifiedXmsf.add(info.uid);
+                    }
+                }
+                if ((info.flags & ApplicationInfo.FLAG_SYSTEM) != 0
+                        || EXEMPT_PACKAGES.contains(info.packageName)) {
+                    exemptAppIds.add(UserHandle.getAppId(info.uid));
                     continue;
                 }
-                if ((pi.applicationInfo.flags & ApplicationInfo.FLAG_SYSTEM) == 0) {
-                    continue;
+                if (!installed) continue;
+                Set<String> packages = packagesByUid.get(info.uid);
+                if (packages == null) {
+                    packages = new ArraySet<>();
+                    packagesByUid.put(info.uid, packages);
                 }
-                installed = true;
-                if (matchesExpectedCertificate(pi)) {
-                    verifiedXmsf.add(pi.applicationInfo.uid);
+                packages.add(info.packageName);
+                if (mExcluded.contains(new AppKey(info.packageName, user.id))) {
+                    excludedUids.add(info.uid);
                 }
-            } catch (PackageManager.NameNotFoundException ignored) {
-                // 该用户未安装 xmsf
             }
         }
 
-        final Set<Integer> delegateUids = new ArraySet<>();
-        final SparseArray<String> uidToPkg = new SparseArray<>();
-        final SparseIntArray spoofLevels = new SparseIntArray();
-        for (Map.Entry<AppKey, Rule> e : mRules.entrySet()) {
-            final AppKey key = e.getKey();
-            final Rule rule = e.getValue();
-            try {
-                final int uid = pm.getPackageUidAsUser(
-                        key.packageName, PackageManager.MATCH_DIRECT_BOOT_AUTO, key.userId);
-                if (uid < Process.FIRST_APPLICATION_UID) {
-                    continue;
-                }
-                uidToPkg.put(uid, key.packageName);
-                if (rule.allowDelegate) {
-                    delegateUids.add(uid);
-                }
-                if (rule.spoofLevel > PushApp.SPOOF_NONE
-                        && !PROTECTED_PACKAGES.contains(key.packageName)) {
-                    spoofLevels.put(uid, rule.spoofLevel);
-                }
-            } catch (PackageManager.NameNotFoundException ignored) {
-                // 目标应用暂未安装
-            }
+        final int state;
+        if (!verifiedXmsf.isEmpty()) {
+            state = IPushManager.XMSF_VERIFIED;
+        } else if (!xmsfUsers.isEmpty()) {
+            state = IPushManager.XMSF_UNVERIFIED;
+        } else {
+            state = IPushManager.XMSF_MISSING;
         }
+        sSnapshot = new Snapshot(
+                state, verifiedXmsf, xmsfUsers, exemptAppIds, excludedUids, packagesByUid);
+    }
 
-        sXmsfInstalled = installed;
-        sXmsfVerified = !verifiedXmsf.isEmpty();
-        sVerifiedXmsfUids = Collections.unmodifiableSet(verifiedXmsf);
-        sDelegateAllowedUids = Collections.unmodifiableSet(delegateUids);
-        sUidToPackage = uidToPkg;
-        sUidSpoofLevels = spoofLevels;
+    private boolean isVerifiedXmsf(PackageManager pm, ApplicationInfo info, int userId) {
+        if ((info.flags & ApplicationInfo.FLAG_SYSTEM) == 0) {
+            return false;
+        }
+        try {
+            final PackageInfo pi = pm.getPackageInfoAsUser(XMSF_PACKAGE,
+                    PackageManager.GET_SIGNING_CERTIFICATES
+                            | PackageManager.MATCH_DIRECT_BOOT_AUTO,
+                    userId);
+            return pi != null && matchesExpectedCertificate(pi);
+        } catch (PackageManager.NameNotFoundException e) {
+            return false;
+        }
     }
 
     private boolean matchesExpectedCertificate(@NonNull PackageInfo pi) {
@@ -644,12 +639,15 @@ public final class PushController extends IPushManager.Stub {
 
     @GuardedBy("mLock")
     private void loadLocked() {
-        mRules.clear();
+        mExcluded.clear();
         final AtomicFile file = new AtomicFile(getStoreFile());
         try {
             final String content = new String(file.readFully(), StandardCharsets.UTF_8);
             final JSONObject root = new JSONObject(content);
-            final JSONArray apps = root.optJSONArray("apps");
+            if (root.optInt("version", 1) < STORE_VERSION) {
+                return;
+            }
+            final JSONArray apps = root.optJSONArray("excluded");
             if (apps == null) {
                 return;
             }
@@ -658,17 +656,7 @@ public final class PushController extends IPushManager.Stub {
                 if (obj == null) continue;
                 final String pkg = obj.optString("package", "");
                 if (pkg.isEmpty()) continue;
-                final int userId = obj.optInt("user", UserHandle.USER_SYSTEM);
-                final boolean allowDelegate = obj.optBoolean("allowDelegate", true);
-                int spoofLevel = obj.optInt("spoofLevel", PushApp.SPOOF_NONE);
-                if (spoofLevel < PushApp.SPOOF_NONE || spoofLevel > PushApp.SPOOF_MIUI_VERSION
-                        || PROTECTED_PACKAGES.contains(pkg)) {
-                    spoofLevel = PushApp.SPOOF_NONE;
-                }
-                if (!allowDelegate && spoofLevel == PushApp.SPOOF_NONE) {
-                    continue;
-                }
-                mRules.put(new AppKey(pkg, userId), new Rule(allowDelegate, spoofLevel));
+                mExcluded.add(new AppKey(pkg, obj.optInt("user", UserHandle.USER_SYSTEM)));
             }
         } catch (FileNotFoundException ignored) {
             // 首次使用尚未保存
@@ -682,14 +670,15 @@ public final class PushController extends IPushManager.Stub {
         final String json;
         try {
             final JSONArray apps = new JSONArray();
-            for (Map.Entry<AppKey, Rule> e : mRules.entrySet()) {
+            for (AppKey key : mExcluded) {
                 apps.put(new JSONObject()
-                        .put("package", e.getKey().packageName)
-                        .put("user", e.getKey().userId)
-                        .put("allowDelegate", e.getValue().allowDelegate)
-                        .put("spoofLevel", e.getValue().spoofLevel));
+                        .put("package", key.packageName)
+                        .put("user", key.userId));
             }
-            json = new JSONObject().put("apps", apps).toString();
+            json = new JSONObject()
+                    .put("version", STORE_VERSION)
+                    .put("excluded", apps)
+                    .toString();
         } catch (JSONException e) {
             Slog.w(TAG, "Failed to serialize push config", e);
             return;
