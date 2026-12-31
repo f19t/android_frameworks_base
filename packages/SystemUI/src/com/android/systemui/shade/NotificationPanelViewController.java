@@ -1940,7 +1940,13 @@ public final class NotificationPanelViewController implements
             return true;
         }
 
-        return !mSplitShadeEnabled && (mQsController.getExpanded() || mIsPanelCollapseOnQQS);
+        return !mSplitShadeEnabled && (mQsController.getExpanded()
+                || (mIsPanelCollapseOnQQS && !isTouchOnExtNotificationList()));
+    }
+
+    private boolean isTouchOnExtNotificationList() {
+        return SplitShade.isTouchOnNotificationList(mBarState, mQsController.getExpanded(), mDownY,
+                mNotificationStackScrollLayoutController.getTopPadding());
     }
 
     int getMaxPanelHeight() {
@@ -4056,17 +4062,24 @@ public final class NotificationPanelViewController implements
                     addMovement(event);
                     final boolean openShadeWithoutHun =
                             mPanelClosedOnDown && !mCollapsedAndHeadsUpOnDown;
-                    if (canCollapsePanel || mTouchStartedInEmptyArea || mAnimatingOnDown
+                    // 面板已经打开、只剩收尾动画时，在通知列表上滑是滚动，不是收起
+                    final boolean animatingOnDown = mAnimatingOnDown
+                            && !(h < 0 && mExpandedFraction > 0.98f
+                                    && isTouchOnExtNotificationList());
+                    if (canCollapsePanel || mTouchStartedInEmptyArea || animatingOnDown
                             || openShadeWithoutHun) {
                         float hAbs = Math.abs(h);
                         float touchSlop = getTouchSlop(event);
                         if ((h < -touchSlop
-                                || ((openShadeWithoutHun || mAnimatingOnDown) && hAbs > touchSlop))
+                                || ((openShadeWithoutHun || animatingOnDown) && hAbs > touchSlop))
                                 && hAbs > Math.abs(x - mInitialExpandX)) {
                             cancelHeightAnimator();
                             startExpandMotion(x, y, true /* startTracking */, mExpandedHeight);
                             mShadeLog.v("NotificationPanelViewController MotionEvent"
-                                    + " intercepted: startExpandMotion");
+                                    + " intercepted: startExpandMotion, canCollapse="
+                                    + canCollapsePanel + " emptyArea=" + mTouchStartedInEmptyArea
+                                    + " animating=" + animatingOnDown
+                                    + " closedOnDown=" + openShadeWithoutHun);
                             return true;
                         }
                     }

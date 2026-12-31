@@ -127,6 +127,21 @@ object SplitShade {
     }
 
     /**
+     * 手指按在解锁态通知页的列表上，此时上滑应当滚动列表，不能当作收起面板。
+     *
+     * 系统用控制中心头部的底边判断“按在头部上滑就收起”，但分离后通知页不显示那个头部，
+     * 它的高度可能还是控制中心展开时留下的，会盖到通知上。
+     */
+    @JvmStatic
+    fun isTouchOnNotificationList(
+        barState: Int,
+        qsExpanded: Boolean,
+        downY: Float,
+        listTop: Int,
+    ): Boolean =
+        enabled && barState != StatusBarState.KEYGUARD && !qsExpanded && downY >= listTop
+
+    /**
      * 决定 QuickSettingsControllerImpl 是否拦截本次下拉/上滑手势。
      * 仅在 [enabled] 为 true 时调用。
      */
