@@ -17,19 +17,14 @@
 package android.app;
 
 /**
- * 单个应用的国内推送（小米推送代发与伪装级别）规则。
+ * 单个应用的国内推送状态。只返回与默认不同、或收到过推送的应用。
  * @hide
  */
 parcelable PushApp {
-    /** 级别 0：不伪装，仅提供 xmsf。 */
-    const int SPOOF_NONE = 0;
-    /** 级别 1：仅返回 MIUI 版本号属性，不改机型。 */
-    const int SPOOF_MIUI_VERSION = 1;
-    /** 级别 2：预留（品牌/厂商伪装，当前阶段拒绝设置，待实测确认后再评估）。 */
-    const int SPOOF_XIAOMI_BRAND = 2;
-
     String packageName;
     int userId;
-    boolean allowDelegate;
-    int spoofLevel;
+    /** 用户设为不伪装。默认所有第三方应用都伪装成小米手机。 */
+    boolean excluded;
+    /** 开机以来最近一次由小米推送唤醒的时间（System.currentTimeMillis），0 表示没有。 */
+    long lastPushTime;
 }

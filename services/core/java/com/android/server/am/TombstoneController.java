@@ -345,31 +345,34 @@ public final class TombstoneController extends ITombstoneManager.Stub {
             @NonNull ActivityManagerService am,
             @Nullable String pkg1, int uid1,
             @Nullable String pkg2, int uid2) {
-        if (!sActive || !sChainBlockEnabled) {
-            return true;
-        }
         if (uid1 == uid2
                 || uid1 < Process.FIRST_APPLICATION_UID
                 || uid2 < Process.FIRST_APPLICATION_UID) {
             return true;
         }
+        // 已验签的小米推送服务（xmsf）唤醒第三方应用时放行，并临时解冻、授予短时有界电源豁免。
+        // 不受墓碑和链式拦截开关影响：系统自带的后台启动限制和冻结一直存在，没有豁免应用就起不了推送服务。
+        if (PushController.XMSF_PACKAGE.equals(pkg1)
+                && PushController.shouldAllowXmsfWakeup(uid1, pkg2, uid2)) {
+            if (PushController.shouldGrantTempAllowlist(uid2)) {
+                am.tempAllowlistUidLocked(
+                        uid2,
+                        PushController.TEMP_UNFREEZE_DURATION_MS,
+                        PowerExemptionManager.REASON_PUSH_MESSAGING,
+                        "ext-push",
+                        PowerExemptionManager.TEMPORARY_ALLOW_LIST_TYPE_FOREGROUND_SERVICE_NOT_ALLOWED,
+                        uid1);
+            }
+            return true;
+        }
+        if (!sActive || !sChainBlockEnabled) {
+            return true;
+        }
         if (sUidTiers.get(uid2, TombstoneApp.TIER_DEFAULT) != TombstoneApp.TIER_STRICT) {
             return true;
         }
-        // 已验签的小米推送服务（xmsf）拉起允许名单内应用时显式放行，并授予短时有界电源豁免。
+        // 没通过校验的 xmsf 不享受下面的固定豁免。
         if (PushController.XMSF_PACKAGE.equals(pkg1)) {
-            if (PushController.shouldAllowXmsfWakeup(uid1, pkg2, uid2)) {
-                if (PushController.shouldGrantTempAllowlist(uid2)) {
-                    am.tempAllowlistUidLocked(
-                            uid2,
-                            PushController.TEMP_UNFREEZE_DURATION_MS,
-                            PowerExemptionManager.REASON_PUSH_MESSAGING,
-                            "ext-push",
-                            PowerExemptionManager.TEMPORARY_ALLOW_LIST_TYPE_FOREGROUND_SERVICE_NOT_ALLOWED,
-                            uid1);
-                }
-                return true;
-            }
             recordBlockedWakeup(uid2);
             return false;
         }
