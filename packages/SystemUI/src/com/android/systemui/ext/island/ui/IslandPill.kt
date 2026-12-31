@@ -43,8 +43,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.Layout
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -80,9 +80,16 @@ object IslandDimens {
 
 /**
  * 收起时的内容。左右两边等宽，中间留出 [gap] 避开摄像头开孔，这样开孔始终在胶囊正中。
+ *
+ * 右侧没有内容、屏幕中间也没有开孔时，收窄到只包住图标。
  */
 @Composable
-internal fun PillContent(item: IslandItem, gap: Dp, modifier: Modifier = Modifier) {
+internal fun PillContent(
+    item: IslandItem,
+    gap: Dp,
+    hasCutout: Boolean,
+    modifier: Modifier = Modifier,
+) {
     Layout(
         content = {
             Box { PillLeading(item) }
@@ -97,6 +104,12 @@ internal fun PillContent(item: IslandItem, gap: Dp, modifier: Modifier = Modifie
             measurables[1].measure(
                 Constraints(maxWidth = MaxTrailingWidth.roundToPx(), maxHeight = height)
             )
+        if (trailing.width == 0 && !hasCutout) {
+            val narrow = leading.width + padding * 2
+            return@Layout layout(narrow, height) {
+                leading.place(padding, (height - leading.height) / 2)
+            }
+        }
         val side = max(leading.width, trailing.width)
         val width = side * 2 + gap.roundToPx() + padding * 2
         layout(width, height) {
@@ -125,7 +138,9 @@ private fun PillLeading(item: IslandItem) {
             modifier = Modifier.size(IslandDimens.PillArt).clip(RoundedCornerShape(7.dp)),
         )
     } else {
-        IslandIconImage(item.icon, item.accentTint, IslandDimens.PillIcon)
+        val shape =
+            if (item.icon is IslandIcon.App) Modifier.clip(RoundedCornerShape(6.dp)) else Modifier
+        IslandIconImage(item.icon, item.accentTint, IslandDimens.PillIcon, shape)
     }
 }
 
@@ -188,7 +203,7 @@ internal fun IslandTextView(text: IslandText, style: TextStyle, modifier: Modifi
     )
 }
 
-/** 计时类内容会自己走动，已经过了时间时返回 null。 */
+/** 计时类内容会自己走动，倒计时到点后显示“时间到”。 */
 @Composable
 internal fun rememberIslandText(text: IslandText): String? =
     when (text) {
@@ -198,12 +213,17 @@ internal fun rememberIslandText(text: IslandText): String? =
                 produceState(clockSeconds(text), text) {
                     while (true) {
                         value = clockSeconds(text)
+                        if (text.countDown && value < 0) break
                         // 等到下一次跳秒，多等 3 毫秒避免落在边界上
                         val offset = (SystemClock.elapsedRealtime() - text.zeroElapsedMs).mod(1000L)
                         delay(1000L - offset + 3L)
                     }
                 }
-            if (seconds < 0) null else DateUtils.formatElapsedTime(seconds)
+            when {
+                seconds >= 0 -> DateUtils.formatElapsedTime(seconds)
+                text.countDown -> stringResource(R.string.ext_island_time_up)
+                else -> null
+            }
         }
         is IslandText.Until -> {
             val minutes by
@@ -213,8 +233,8 @@ internal fun rememberIslandText(text: IslandText): String? =
                         delay(MINUTE_REFRESH_MS)
                     }
                 }
-            if (minutes < 0) null
-            else LocalContext.current.getString(R.string.ext_island_minutes, minutes)
+            if (minutes < 0) stringResource(R.string.ext_island_time_up)
+            else stringResource(R.string.ext_island_minutes, minutes)
         }
     }
 

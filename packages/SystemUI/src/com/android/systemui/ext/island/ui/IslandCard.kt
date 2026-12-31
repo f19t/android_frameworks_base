@@ -48,6 +48,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
@@ -81,11 +82,9 @@ internal fun CardContent(item: IslandItem, running: Boolean, modifier: Modifier 
             MediaCard(item, media, running)
             return@Column
         }
+        CardHeader(item)
         if (item.progress != null) {
-            ProgressHeader(item)
-            ProgressRail(item.progress, Modifier.padding(top = 16.dp))
-        } else {
-            StandardHeader(item)
+            ProgressRail(item.progress, Modifier.padding(top = 16.dp), item.progressSegments)
         }
         if (item.actions.isNotEmpty()) {
             Row(
@@ -98,48 +97,39 @@ internal fun CardContent(item: IslandItem, running: Boolean, modifier: Modifier 
     }
 }
 
+/** 各种卡片的标题行都一样：图标在左，标题居中，重点数字在右。 */
 @Composable
-private fun StandardHeader(item: IslandItem) {
+private fun CardHeader(item: IslandItem) {
     Row(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(14.dp),
     ) {
         IconBadge(item)
-        TitleBlock(item.title, item.subtitle, Modifier.weight(1f))
-        item.emphasis?.let {
-            IslandTextView(
-                it,
-                EmphasisStyle.copy(color = item.accentTint),
-            )
+        // 有进度的活动，标题里已经写了还要多久，不再重复一遍数字，标题放宽到两行
+        val hasProgress = item.progress != null
+        TitleBlock(
+            item.title,
+            item.subtitle,
+            Modifier.weight(1f),
+            titleLines = if (hasProgress) 2 else 1,
+        )
+        if (!hasProgress) {
+            item.emphasis?.let {
+                IslandTextView(it, EmphasisStyle.copy(color = item.accentTint))
+            }
         }
     }
 }
 
-/** 有进度的活动，例如打车和外卖：标题放大在左，图标在右。标题太长时按普通字号显示。 */
 @Composable
-private fun ProgressHeader(item: IslandItem) {
-    Row(
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(14.dp),
-    ) {
-        Column(Modifier.weight(1f)) {
-            val large = item.title.length <= LARGE_TITLE_MAX
-            Text(
-                item.title,
-                style = if (large) EmphasisStyle else TitleStyle,
-                maxLines = if (large) 1 else 2,
-                overflow = TextOverflow.Ellipsis,
-            )
-            Subtitle(item.subtitle)
-        }
-        IconBadge(item)
-    }
-}
-
-@Composable
-private fun TitleBlock(title: String, subtitle: String?, modifier: Modifier = Modifier) {
+private fun TitleBlock(
+    title: String,
+    subtitle: String?,
+    modifier: Modifier = Modifier,
+    titleLines: Int = 1,
+) {
     Column(modifier) {
-        Text(title, style = TitleStyle, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(title, style = TitleStyle, maxLines = titleLines, overflow = TextOverflow.Ellipsis)
         Subtitle(subtitle)
     }
 }
@@ -157,17 +147,39 @@ private fun Subtitle(text: String?) {
 }
 
 @Composable
-private fun ProgressRail(progress: Float, modifier: Modifier = Modifier) {
+private fun ProgressRail(
+    progress: Float,
+    modifier: Modifier = Modifier,
+    segments: List<Int> = emptyList(),
+) {
+    val parts = if (segments.size in 2..MAX_SEGMENTS) segments else listOf(1)
     Canvas(modifier.fillMaxWidth().height(4.dp)) {
         val radius = CornerRadius(size.height / 2)
-        drawRoundRect(IslandColors.ButtonPressed, cornerRadius = radius)
-        val width = size.width * progress.coerceIn(0f, 1f)
-        if (width > 0f) {
+        val gap = SegmentGap.toPx()
+        val room = size.width - gap * (parts.size - 1)
+        val total = parts.sum().toFloat()
+        val done = progress.coerceIn(0f, 1f) * total
+        var start = 0f
+        var x = 0f
+        parts.forEach { length ->
+            val width = room * length / total
             drawRoundRect(
-                IslandColors.Blue,
-                size = Size(width.coerceAtLeast(size.height), size.height),
+                IslandColors.ButtonPressed,
+                topLeft = Offset(x, 0f),
+                size = Size(width, size.height),
                 cornerRadius = radius,
             )
+            val filled = width * ((done - start) / length).coerceIn(0f, 1f)
+            if (filled > 0f) {
+                drawRoundRect(
+                    IslandColors.Blue,
+                    topLeft = Offset(x, 0f),
+                    size = Size(filled.coerceAtLeast(size.height).coerceAtMost(width), size.height),
+                    cornerRadius = radius,
+                )
+            }
+            start += length
+            x += width + gap
         }
     }
 }
@@ -194,7 +206,7 @@ private fun ActionButton(action: IslandAction, modifier: Modifier = Modifier) {
                 ExtHaptics.click(view)
                 action.onClick()
             }
-            .padding(horizontal = 12.dp),
+            .padding(horizontal = 8.dp),
         contentAlignment = Alignment.Center,
     ) {
         Text(
@@ -340,4 +352,6 @@ private val TimeStyle =
         lineHeight = 17.sp,
         fontFeatureSettings = TABULAR,
     )
-private const val LARGE_TITLE_MAX = 12
+private val SegmentGap = 3.dp
+/** 分得太细时间隔会比进度条还显眼，按一整段画。 */
+private const val MAX_SEGMENTS = 12

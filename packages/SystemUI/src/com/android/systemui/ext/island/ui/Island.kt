@@ -445,6 +445,7 @@ private fun PrimarySurface(
                     PillContent(
                         shown.value,
                         gap,
+                        hasCutout,
                         Modifier.layout { measurable, constraints ->
                             val placeable = measurable.measure(constraints)
                             if (item.key == key) onPillWidth(placeable.width)

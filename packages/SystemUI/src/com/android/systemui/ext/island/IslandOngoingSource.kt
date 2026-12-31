@@ -242,7 +242,7 @@ constructor(
         // 只在解锁后显示，可以用完整内容
         val content = model.promotedContent.privateVersion
         val notification = sbn?.notification
-        val trailing = chipContent?.toIslandText()
+        val trailing = chipContent?.toIslandText() ?: shortTextOf(content, notification)
         val extCategory =
             if (model.packageName == EXT_ISLAND_PKG) {
                 notification?.extras?.getString(EXTRA_EXT_CATEGORY)
@@ -269,6 +269,11 @@ constructor(
             title = content.title?.toString()?.ifBlank { null } ?: model.appName,
             subtitle = content.text?.toString(),
             progress = progressOf(content),
+            progressSegments =
+                content.newProgress
+                    ?.takeIf { !it.isIndeterminate && it.segments.size > 1 }
+                    ?.segments
+                    ?.map { it.length } ?: emptyList(),
             actions = notification?.let { actionsOf(it, acceptActionIndex) } ?: emptyList(),
             onOpen = notification?.contentIntent?.let { intent -> { open(intent) } },
             onOpenFreeform = notification?.contentIntent?.let { intent ->
@@ -289,9 +294,36 @@ constructor(
                 Triple(R.drawable.ic_ext_car, IslandColors.Blue, IslandColors.BadgeBlue)
             "loading" ->
                 Triple(R.drawable.ic_ext_timer, IslandColors.Blue, IslandColors.BadgeGray)
+            "hint" -> Triple(R.drawable.ic_ext_bell, IslandColors.Text, IslandColors.BadgeGray)
+            "setup" -> Triple(R.drawable.ic_ext_gear, IslandColors.Blue, IslandColors.BadgeGray)
             else ->
                 Triple(R.drawable.ic_ext_timer, IslandColors.Text, IslandColors.BadgeGray)
         }
+
+    /**
+     * 直接从通知里取胶囊的短文字。
+     *
+     * 系统每个应用只生成一个胶囊，同一个应用的第二个活动没有现成的内容可用。
+     */
+    private fun shortTextOf(
+        content: PromotedNotificationContentModel,
+        notification: Notification?,
+    ): IslandText? {
+        val short = content.shortCriticalText ?: notification?.shortCriticalText
+        if (!short.isNullOrBlank()) return IslandText.Plain(short)
+        return when (val time = content.time) {
+            is PromotedNotificationContentModel.When.Chronometer ->
+                IslandText.Clock(time.elapsedRealtimeMillis, time.isCountDown)
+            is PromotedNotificationContentModel.When.Time ->
+                // 与系统一致：接近现在或已经过去的时间，多半只是发通知的时刻
+                if (time.currentTimeMillis >= systemClock.currentTimeMillis() + FUTURE_TIME_MS) {
+                    IslandText.Until(time.currentTimeMillis)
+                } else {
+                    null
+                }
+            null -> null
+        }
+    }
 
     private fun progressOf(content: PromotedNotificationContentModel): Float? {
         content.newProgress?.let {
@@ -380,6 +412,8 @@ constructor(
         const val TAG = "ExtIsland"
         const val MAX_ACTIONS = 3
         const val APP_ICON_CACHE = 8
+        /** 与 NotifChipsViewModel 的 FUTURE_TIME_THRESHOLD_MILLIS 一致。 */
+        const val FUTURE_TIME_MS = 60_000L
         const val EXT_ISLAND_PKG = "org.f19t.island"
         const val EXTRA_EXT_CATEGORY = "org.f19t.island.CATEGORY"
         const val EXTRA_EXT_PRIORITY = "org.f19t.island.PRIORITY"

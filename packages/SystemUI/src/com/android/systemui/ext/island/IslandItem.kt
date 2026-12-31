@@ -36,6 +36,8 @@ data class IslandItem(
     val subtitle: String? = null,
     /** 0 到 1，没有进度时为 null。 */
     val progress: Float? = null,
+    /** 分段进度每一段的长度，只看比例。只有一段时为空。 */
+    val progressSegments: List<Int> = emptyList(),
     /** 卡片右侧的重点数字，默认与 [trailing] 相同。 */
     val emphasis: IslandText? = trailing,
     val actions: List<IslandAction> = emptyList(),

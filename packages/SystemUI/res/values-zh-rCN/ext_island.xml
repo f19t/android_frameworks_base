@@ -2,6 +2,7 @@
 <!-- 灵动岛的字符串，单独成文件，避免改动上游的 strings.xml -->
 <resources xmlns:xliff="urn:oasis:names:tc:xliff:document:1.2">
     <string name="ext_island_minutes"><xliff:g id="count" example="3">%1$d</xliff:g> 分钟</string>
+    <string name="ext_island_time_up">时间到</string>
     <string name="ext_island_stop">停止</string>
     <string name="ext_island_turn_off">关闭</string>
     <string name="ext_island_hang_up">挂断</string>
