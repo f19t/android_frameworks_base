@@ -625,6 +625,8 @@ public abstract class ExpandableView extends FrameLayout implements Dumpable, Ro
             int clipBottomAmount = Math.max(mClipBottomAmount, mBottomOverlap);
             int bottom = Math.max(Math.max(getActualHeight() - clipBottomAmount, top),
                     mMinimumHeightForClipping);
+            bottom += com.android.systemui.ext.notification.NotificationGroupStackDrawer
+                    .extraClipBottomPx(this);
             mClipRect.set(Integer.MIN_VALUE, top, Integer.MAX_VALUE, bottom);
             setClipBounds(mClipRect);
         } else {

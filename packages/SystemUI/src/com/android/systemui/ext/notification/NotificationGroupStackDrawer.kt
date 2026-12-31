@@ -19,8 +19,10 @@ package com.android.systemui.ext.notification
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
+import android.graphics.Path
 import android.graphics.RectF
 import com.android.systemui.statusbar.notification.row.ExpandableNotificationRow
+import com.android.systemui.statusbar.notification.row.ExpandableView
 import kotlin.math.abs
 
 /**
@@ -34,13 +36,36 @@ object NotificationGroupStackDrawer {
     private val strokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
     private val rect = RectF()
 
+    private val cardPath = Path()
+
+    /** 叠层只在折叠、未置顶的分组上显示。 */
+    private fun isStacked(row: ExpandableNotificationRow): Boolean =
+        NotificationStyle.enabled &&
+            row.isSummaryWithChildren &&
+            !row.isGroupExpanded &&
+            !row.isGroupExpansionChanging &&
+            !row.isPinned &&
+            !row.isHeadsUpAnimatingAway &&
+            !row.isExpandAnimationRunning &&
+            !row.isChildInGroup
+
+    /** 卡片下方要多留多少不裁剪，叠层才露得出来。 */
+    @JvmStatic
+    fun extraClipBottomPx(view: ExpandableView): Int =
+        if (
+            view is ExpandableNotificationRow &&
+                isStacked(view) &&
+                view.clipBottomAmount == 0 &&
+                view.bottomOverlap == 0
+        ) {
+            (EXTRA_BOTTOM_DP * view.resources.displayMetrics.density).toInt()
+        } else {
+            0
+        }
+
     @JvmStatic
     fun drawBehind(canvas: Canvas, row: ExpandableNotificationRow) {
-        if (!NotificationStyle.enabled) return
-        if (!row.isSummaryWithChildren || row.isGroupExpanded || row.isGroupExpansionChanging) return
-        if (row.isPinned || row.isHeadsUpAnimatingAway || row.isExpandAnimationRunning || row.isChildInGroup) {
-            return
-        }
+        if (!isStacked(row)) return
 
         val ctx = row.context
         val density = ctx.resources.displayMetrics.density
@@ -62,6 +87,14 @@ object NotificationGroupStackDrawer {
         val strokeWidth = NotificationStyle.cardStrokeWidthPx(ctx).toFloat()
         strokePaint.strokeWidth = strokeWidth
         val top = (actualHeight - 20f * density).coerceAtLeast(0f)
+
+        // 卡片是半透明的，叠层要避开卡片本身，否则会透出来压住文字
+        val cardRadius = row.bottomCornerRadius
+        rect.set(0f, 0f, width, actualHeight.toFloat())
+        cardPath.rewind()
+        cardPath.addRoundRect(rect, cardRadius, cardRadius, Path.Direction.CW)
+        val saved = canvas.save()
+        canvas.clipOutPath(cardPath)
 
         // 先画底层（第 2 层），再画上层（第 1 层）
         if (childCount >= 3) {
@@ -86,7 +119,10 @@ object NotificationGroupStackDrawer {
             fillColor = scaleAlpha(baseFill, 0.62f * swipeFade),
             strokeColor = scaleAlpha(baseStroke, 0.70f * swipeFade),
         )
+        canvas.restoreToCount(saved)
     }
+
+    private const val EXTRA_BOTTOM_DP = 7.5f
 
     private fun drawLayer(
         canvas: Canvas,

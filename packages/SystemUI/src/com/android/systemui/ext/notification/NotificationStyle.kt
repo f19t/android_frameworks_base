@@ -32,6 +32,7 @@ import com.android.systemui.dagger.SysUISingleton
 import com.android.systemui.dagger.qualifiers.Application
 import com.android.systemui.dagger.qualifiers.Background
 import com.android.systemui.ext.ExtFeatureSettings
+import com.android.systemui.ext.splitshade.SplitShade
 import com.android.systemui.ext.ui.ExtColors
 import com.android.systemui.res.R
 import com.android.systemui.statusbar.policy.ConfigurationController
@@ -66,6 +67,8 @@ object NotificationStyle {
     @Volatile
     var showUnifiedHeader = false
         internal set
+        // 横屏用系统自带的分栏面板，时间已在左侧控制中心里
+        get() = field && SplitShade.enabled
 
     internal var showUnifiedHeaderState by mutableStateOf(false)
 

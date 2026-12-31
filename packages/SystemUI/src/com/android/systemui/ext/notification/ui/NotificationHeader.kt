@@ -251,7 +251,8 @@ object NotificationHeaderStyle {
         val headerView = headerViewRef?.get()?.takeIf { it.isAttachedToWindow }
         val active =
             NotificationStyle.showUnifiedHeader &&
-                barState == StatusBarState.SHADE &&
+                // 锁屏上拉下来的面板（SHADE_LOCKED）与解锁后保持同一个顶部栏
+                barState != StatusBarState.KEYGUARD &&
                 shadeExpansion > 0.01f &&
                 notifView != null
         val notifAlpha = notifView?.transitionAlpha ?: 0f

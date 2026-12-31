@@ -36,6 +36,7 @@ import androidx.dynamicanimation.animation.DynamicAnimation
 import androidx.dynamicanimation.animation.SpringAnimation
 import androidx.dynamicanimation.animation.SpringForce
 import com.android.internal.widget.NotificationExpandButton
+import com.android.internal.widget.NotificationProgressBar
 import com.android.systemui.ext.ui.ExtHaptics
 import com.android.systemui.res.R
 import com.android.systemui.statusbar.notification.row.ExpandableNotificationRow
@@ -86,7 +87,8 @@ object NotificationContentStyle {
         if (actions != null && !isCallStyle) {
             styleActions(actions)
         }
-        if (progressBar != null) {
+        // 外卖、打车用的分段进度条自己按分段上色，再着色会整条消失
+        if (progressBar != null && progressBar !is NotificationProgressBar) {
             styleProgressBar(progressBar)
         }
         // actionsContainer 仅在需要时保留原生高度与偏移逻辑，这里不改其布局
@@ -189,7 +191,8 @@ object NotificationContentStyle {
             button.isAllCaps = false
 
             if (lp != null) {
-                lp.marginStart = if (i == 0) 0 else gapPx
+                // 首个按钮保留系统的左边距，否则等宽排列时会顶到卡片边
+                lp.marginStart = if (i == 0) snap.marginStart else gapPx
                 lp.marginEnd = 0
                 button.layoutParams = lp
             }
