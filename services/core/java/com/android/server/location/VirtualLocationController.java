@@ -95,6 +95,13 @@ public final class VirtualLocationController extends IVirtualLocationManager.Stu
 
     private static final String GMS_PACKAGE = "com.google.android.gms";
 
+    /** 规则到期后通知设置 App，由它显示提醒。接收端是 VirtualLocationExpiryReceiver。 */
+    private static final String SETTINGS_PACKAGE = "org.f19t.settings";
+    private static final String EXPIRY_RECEIVER =
+            SETTINGS_PACKAGE + ".virtual.VirtualLocationExpiryReceiver";
+    private static final String ACTION_EXPIRED =
+            "org.f19t.settings.action.VIRTUAL_LOCATION_EXPIRED";
+
     private static final String FILE_NAME = "ext_virtual_location.json";
     private static final long HOUR_MS = 60 * 60 * 1000;
     private static final int MAX_PLACES = 200;
@@ -108,6 +115,9 @@ public final class VirtualLocationController extends IVirtualLocationManager.Stu
 
     /** 正在生效的地点，内容不可变。 */
     private record Target(double latitude, double longitude, long expiresAt) {}
+
+    /** 刚到期、要提醒用户的规则。 */
+    private record Expired(int owner, VirtualLocationRule rule, String placeName) {}
 
     /** 一个主用户的数据。工作资料、克隆空间里的应用归主用户管理。 */
     private static final class UserState {
@@ -543,6 +553,13 @@ public final class VirtualLocationController extends IVirtualLocationManager.Stu
         mContext.registerReceiverForAllUsers(receiver, packageFilter, null, mHandler);
         mContext.registerReceiverForAllUsers(receiver,
                 new IntentFilter(Intent.ACTION_USER_REMOVED), null, mHandler);
+        // 解锁前到期的规则留到这时清理和提醒，见 update()。
+        mContext.registerReceiverForAllUsers(new BroadcastReceiver() {
+            @Override
+            public void onReceive(Context context, Intent intent) {
+                update();
+            }
+        }, new IntentFilter(Intent.ACTION_USER_UNLOCKED), null, mHandler);
 
         try {
             ActivityManager.getService().registerUidObserver(new UidObserver() {
@@ -575,21 +592,28 @@ public final class VirtualLocationController extends IVirtualLocationManager.Stu
         update();
     }
 
-    /** 重新计算哪些应用正在使用虚拟位置，清掉已到期的，并安排下一次到期。 */
+    /** 重新计算哪些应用正在使用虚拟位置，清掉已到期的并提醒用户，再安排下一次到期。 */
     private void update() {
         final long identity = Binder.clearCallingIdentity();
         try {
+            final List<Expired> expired = new ArrayList<>();
             synchronized (mLock) {
                 final SparseArray<Target> targets = new SparseArray<>();
                 long nextExpiration = Long.MAX_VALUE;
                 for (int i = 0; i < mStates.size(); i++) {
                     final int owner = mStates.keyAt(i);
                     final UserState state = mStates.valueAt(i);
-                    if (state.rules.removeIf(rule -> isExpired(rule.expiresAt))) {
+                    final boolean enabled = isEnabled(owner);
+                    // 重启后、解锁前设置 App 收不到广播，已到期的先留着，解锁后再清理和提醒。
+                    final boolean unlocked = mUserManager.isUserUnlocked(owner);
+                    if (unlocked
+                            && removeExpiredLocked(owner, state, enabled ? expired : null)) {
                         saveLocked(owner);
                     }
-                    final boolean enabled = isEnabled(owner);
                     for (VirtualLocationRule rule : state.rules) {
+                        if (!unlocked && isExpired(rule.expiresAt)) {
+                            continue;
+                        }
                         if (rule.expiresAt != 0) {
                             nextExpiration = Math.min(nextExpiration, rule.expiresAt);
                         }
@@ -614,8 +638,47 @@ public final class VirtualLocationController extends IVirtualLocationManager.Stu
             }
             // 直接调用而不是交给后台线程，否则名单生效后卫星数据还会再发一会儿。
             sListeners.forEach(Runnable::run);
+            if (!expired.isEmpty()) {
+                mHandler.post(() -> expired.forEach(this::notifyExpired));
+            }
         } finally {
             Binder.restoreCallingIdentity(identity);
+        }
+    }
+
+    /**
+     * 清掉已到期的规则，返回是否有改动。
+     *
+     * @param out 收集要提醒的规则；功能关闭时为 null，应用本来就在用真实位置，不用提醒
+     */
+    @GuardedBy("mLock")
+    private boolean removeExpiredLocked(int owner, UserState state, @Nullable List<Expired> out) {
+        return state.rules.removeIf(rule -> {
+            if (!isExpired(rule.expiresAt)) {
+                return false;
+            }
+            final int index = indexOfPlace(state.places, rule.placeId);
+            if (out != null && index >= 0) {
+                out.add(new Expired(owner, rule, state.places.get(index).name));
+            }
+            return true;
+        });
+    }
+
+    /** 让设置 App 显示到期提醒。要求接收方持有特权权限，避免地点名称发给冒名的应用。 */
+    private void notifyExpired(Expired expired) {
+        final Intent intent = new Intent(ACTION_EXPIRED)
+                .setClassName(SETTINGS_PACKAGE, EXPIRY_RECEIVER)
+                .putExtra(Intent.EXTRA_PACKAGE_NAME, expired.rule.packageName)
+                .putExtra(Intent.EXTRA_USER_ID, expired.rule.userId)
+                .putExtra("place_id", expired.rule.placeId)
+                .putExtra("place_name", expired.placeName);
+        try {
+            mContext.sendBroadcastAsUser(intent, UserHandle.of(expired.owner),
+                    android.Manifest.permission.WRITE_SECURE_SETTINGS);
+        } catch (RuntimeException e) {
+            // 提醒发不出去不影响规则到期。
+            Slog.e(TAG, "cannot notify expiration", e);
         }
     }
 
