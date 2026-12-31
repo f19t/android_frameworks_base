@@ -185,6 +185,9 @@ public final class ExtBottomDialogHelper {
             final int maxAllowed = dm.widthPixels - dpToPx(density, SIDE_MARGIN_DP * 2f);
             lp.width = Math.min(maxAllowed, dpToPx(density, MAX_WIDTH_DP));
         }
+        if (isAlertDialog(dialog)) {
+            ExtDialogButtons.styleBeforeFirstDraw(context, decor, lp.width);
+        }
 
         final View content = decor.findViewById(com.android.internal.R.id.content);
         if (content != null) {
