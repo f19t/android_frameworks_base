@@ -56,7 +56,8 @@ import com.android.systemui.demomode.DemoMode
 import com.android.systemui.demomode.DemoModeController
 import com.android.systemui.display.dagger.SystemUIDisplaySubcomponent
 import com.android.systemui.dump.DumpManager
-import com.android.systemui.lifecycle.rememberViewModel
+import com.android.systemui.ext.statusbar.DuoStatusBarIndicator
+import com.android.systemui.ext.statusbar.DuoStatusBarStore
 import com.android.systemui.plugins.ActivityStarter
 import com.android.systemui.qs.ChipVisibilityListener
 import com.android.systemui.qs.HeaderPrivacyIconsController
@@ -76,7 +77,6 @@ import com.android.systemui.statusbar.phone.StatusOverlayHoverListenerFactory
 import com.android.systemui.statusbar.phone.domain.interactor.IsAreaDark
 import com.android.systemui.statusbar.phone.ui.StatusBarIconController
 import com.android.systemui.statusbar.phone.ui.TintedIconManager
-import com.android.systemui.statusbar.pipeline.battery.ui.composable.BatteryWithPercent
 import com.android.systemui.statusbar.pipeline.battery.ui.viewmodel.BatteryViewModel
 import com.android.systemui.statusbar.pipeline.shared.ui.view.SystemStatusIconsLayoutHelper
 import com.android.systemui.statusbar.policy.Clock
@@ -366,11 +366,8 @@ constructor(
 
         batteryComposeView.setOnClickListener { launchBatteryActivity() }
 
-        carrierIconSlots =
-            listOf(
-                header.context.getString(com.android.internal.R.string.status_bar_mobile),
-                header.context.getString(com.android.internal.R.string.status_bar_stacked_mobile),
-            )
+        carrierIconSlots = DuoStatusBarStore.blockedSlots(resources).toList()
+        updateIgnoredSlots()
         mShadeCarrierGroupController =
             shadeCarrierGroupControllerBuilder.setShadeCarrierGroup(mShadeCarrierGroup).build()
 
@@ -396,18 +393,11 @@ constructor(
             setContent {
                 PlatformTheme {
                     id = R.id.battery_meter_composable_view
-                    val showBatteryEstimate by showBatteryEstimate.collectAsStateWithLifecycle()
                     val dark = isSystemInDarkTheme()
-                    val viewModel =
-                        rememberViewModel(traceName = "UnifiedBattery") {
-                            unifiedBatteryViewModelFactory.create()
-                        }
-                    BatteryWithPercent(
-                        modifier = Modifier.wrapContentSize(),
-                        viewModel = viewModel,
+                    // 与状态栏用同一个指示器，下拉时图标不会换样子
+                    DuoStatusBarIndicator(
                         isDarkProvider = { IsAreaDark { dark } },
-                        showPercent = viewModel.isBatteryPercentSettingEnabled,
-                        showEstimate = showBatteryEstimate,
+                        modifier = Modifier.wrapContentSize(),
                     )
                 }
             }
@@ -645,12 +635,8 @@ constructor(
     }
 
     private fun updateIgnoredSlots() {
-        // switching from QQS to QS state halfway through the transition
-        if (singleCarrier || (!largeScreenActive && qsExpandedFraction < 0.5)) {
-            iconContainer.removeIgnoredSlots(carrierIconSlots)
-        } else {
-            iconContainer.addIgnoredSlots(carrierIconSlots)
-        }
+        // WLAN、信号和飞行模式已经画在 Duo 指示器里，这里始终不重复显示
+        iconContainer.addIgnoredSlots(carrierIconSlots)
     }
 
     private fun updateResources() {

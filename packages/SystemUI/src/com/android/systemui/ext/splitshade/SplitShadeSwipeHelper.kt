@@ -347,22 +347,17 @@ class SplitShadeSwipeHelper(
         SplitShade.horizontalProgress = progress
         val clamped = progress.coerceIn(0f, 1f)
         val dir = if (panelView.isLayoutRtl) -1f else 1f
-        val slide = panelView.width * SLIDE_FRACTION
+        // 两页首尾相接，整页跟手平移。不做交叉淡化，否则两边的时间和卡片会叠出重影
+        val slide = panelView.width.toFloat()
 
         host.getNotificationView()?.let { notifView ->
             notifView.translationX = -dir * progress * slide
-            notifView.transitionAlpha = (1f - clamped * 1.4f).coerceIn(0f, 1f)
-            val scale = 1f - DEPTH_SCALE * clamped
-            notifView.scaleX = scale
-            notifView.scaleY = scale
+            notifView.transitionAlpha = if (clamped < 1f) 1f else 0f
         }
 
         host.getQsFrame()?.let { qsFrame ->
             qsFrame.translationX = dir * (1f - progress) * slide
-            qsFrame.transitionAlpha = ((clamped - 0.15f) / 0.85f).coerceIn(0f, 1f)
-            val scale = (1f - DEPTH_SCALE) + DEPTH_SCALE * clamped
-            qsFrame.scaleX = scale
-            qsFrame.scaleY = scale
+            qsFrame.transitionAlpha = if (clamped > 0f) 1f else 0f
         }
 
         host.onSwitchProgressChanged()
@@ -421,14 +416,12 @@ class SplitShadeSwipeHelper(
         private const val VELOCITY_THRESHOLD_DP = 300f
         private const val FALLBACK_EDGE_DP = 24f
         private const val HORIZONTAL_SLOPE_RATIO = 1.5f
-        private const val SLIDE_FRACTION = 0.35f
         private const val OVERDRAG_FACTOR = 0.15f
         private const val MAX_OVERDRAG = 0.08f
-        private const val DEPTH_SCALE = 0.04f
         private const val SPRING_SCALE = 1000f
-        private const val OPEN_DAMPING = 0.80f
-        private const val OPEN_STIFFNESS = 204f
-        private const val CLOSE_DAMPING = 0.90f
-        private const val CLOSE_STIFFNESS = 305f
+        private const val OPEN_DAMPING = 1f
+        private const val OPEN_STIFFNESS = 260f
+        private const val CLOSE_DAMPING = 1f
+        private const val CLOSE_STIFFNESS = 260f
     }
 }

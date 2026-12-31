@@ -390,6 +390,7 @@ public class QuickSettingsControllerImpl implements QuickSettingsController, Dum
         mResources = mPanelView.getResources();
         mSplitShadeStateController = splitShadeStateController;
         mSplitShadeEnabled = mSplitShadeStateController.shouldUseSplitNotificationShade(mResources);
+        SplitShade.setNativeSplitActive(mSplitShadeEnabled);
         mQsFrameTranslateController = qsFrameTranslateController;
         mPulseExpansionHandler = pulseExpansionHandler;
         pulseExpansionHandler.setPulseExpandAbortListener(() -> {
@@ -487,6 +488,7 @@ public class QuickSettingsControllerImpl implements QuickSettingsController, Dum
 
     void updateResources() {
         mSplitShadeEnabled = mSplitShadeStateController.shouldUseSplitNotificationShade(mResources);
+        SplitShade.setNativeSplitActive(mSplitShadeEnabled);
         if (mQs != null) {
             mQs.setInSplitShade(mSplitShadeEnabled);
         }
@@ -1879,6 +1881,13 @@ public class QuickSettingsControllerImpl implements QuickSettingsController, Dum
         }
         if (action == MotionEvent.ACTION_DOWN && isFullyCollapsed && isExpansionEnabled()) {
             mTwoFingerExpandPossible = true;
+            if (SplitShade.getEnabled() && mBarState != KEYGUARD) {
+                // 只点一下状态栏右侧、没有下拉时，展开控制中心的标志不会复位，
+                // 每次按下都重新判断，否则接着从左侧下拉也会打开控制中心
+                setExpandImmediate(false);
+                clearSplitShadeQsSession();
+                mNotificationStackScrollLayoutController.setShouldShowShelfOnly(false);
+            }
         }
         if (mTwoFingerExpandPossible && isOpenQsEvent(event) && isInStatusBar) {
             mMetricsLogger.count(COUNTER_PANEL_OPEN_QS, 1);

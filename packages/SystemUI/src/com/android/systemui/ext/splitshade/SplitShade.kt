@@ -49,10 +49,27 @@ object SplitShade {
 
     private const val SPLIT_RATIO = 0.5f
 
-    /** Compose 可观察状态，切换开关后 QSFragmentCompose 立即隐藏或恢复收起态磁贴行。 */
+    /** 用户是否打开了开关。 */
+    internal var switchedOn by mutableStateOf(false)
+
+    /** 横屏时系统自带的左右分栏面板已经同时显示控制中心和通知。 */
+    private var nativeSplit by mutableStateOf(false)
+
+    /**
+     * 是否由本功能接管。系统自带的分栏面板生效时不接管，否则会把它右侧的通知藏掉。
+     *
+     * Compose 可观察状态，切换开关后 QSFragmentCompose 立即隐藏或恢复收起态磁贴行。
+     */
     @JvmStatic
-    var enabled by mutableStateOf(false)
-        internal set
+    val enabled: Boolean
+        get() = switchedOn && !nativeSplit
+
+    /** 屏幕旋转或尺寸变化时由 QuickSettingsControllerImpl 通知。 */
+    @JvmStatic
+    fun setNativeSplitActive(active: Boolean) {
+        nativeSplit = active
+        if (active) qsExclusiveSession = false
+    }
 
     /** 是否正在进行通知中心与控制中心之间的横向滑动或弹簧切换。 */
     @JvmStatic
@@ -154,7 +171,7 @@ constructor(
         if (!context.resources.getBoolean(R.bool.config_ext_split_shade)) return
         scope.launch {
             settings.isEnabled(SplitShade.KEY).collect { enabled ->
-                SplitShade.enabled = enabled
+                SplitShade.switchedOn = enabled
                 if (!enabled) SplitShade.qsExclusiveSession = false
             }
         }
