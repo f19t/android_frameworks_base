@@ -16,6 +16,7 @@
 
 package com.android.systemui.ext.sidebar
 
+import android.animation.ValueAnimator
 import android.annotation.SuppressLint
 import android.app.ActivityManager
 import android.content.Context
@@ -56,6 +57,7 @@ internal class SidebarWindow(
     private var currentSettings = SidebarSettings()
     private var isShown = false
     private var isExpanded = false
+    private var blurAnimator: ValueAnimator? = null
 
     private val density: Float
         get() = context.resources.displayMetrics.density
@@ -286,9 +288,6 @@ internal class SidebarWindow(
                     WindowManager.LayoutParams.FLAG_HARDWARE_ACCELERATED,
                 PixelFormat.TRANSLUCENT,
             ).apply {
-                if (blurEnabled) {
-                    blurBehindRadius = dp(20f)
-                }
                 title = "ExtSidebarPanel"
             }
 
@@ -299,6 +298,7 @@ internal class SidebarWindow(
         } catch (_: Exception) {
             return
         }
+        if (blurEnabled) animateBlur(container, dp(BLUR_RADIUS_DP), PANEL_ENTER_MS)
         // 从感应条所在的一侧滑入
         composeView.translationX = panelOffset()
         composeView.alpha = 0f
@@ -309,6 +309,29 @@ internal class SidebarWindow(
             .setDuration(PANEL_ENTER_MS)
             .setInterpolator(PathInterpolator(0.2f, 0.9f, 0.2f, 1f))
             .start()
+    }
+
+    /** 模糊随面板一起变化，否则会先糊一下再出现面板。 */
+    private fun animateBlur(container: View, target: Int, durationMs: Long) {
+        blurAnimator?.cancel()
+        val lp = container.layoutParams as? WindowManager.LayoutParams ?: return
+        blurAnimator =
+            ValueAnimator.ofInt(lp.blurBehindRadius, target).apply {
+                duration = durationMs
+                addUpdateListener {
+                    val radius = it.animatedValue as Int
+                    if (!container.isAttachedToWindow || lp.blurBehindRadius == radius) {
+                        return@addUpdateListener
+                    }
+                    lp.blurBehindRadius = radius
+                    try {
+                        windowManager.updateViewLayout(container, lp)
+                    } catch (_: IllegalArgumentException) {
+                        // 窗口刚好被移除
+                    }
+                }
+                start()
+            }
     }
 
     private fun panelOffset(): Float =
@@ -368,6 +391,7 @@ internal class SidebarWindow(
             } catch (_: Exception) {
             }
         }
+        animateBlur(v, 0, PANEL_EXIT_MS)
         // 截屏等工具在面板收起 180 毫秒后才执行，退场要在此之前结束
         content
             .animate()
@@ -382,6 +406,7 @@ internal class SidebarWindow(
         const val PANEL_ENTER_MS = 280L
         const val PANEL_EXIT_MS = 130L
         const val PANEL_TRAVEL_DP = 60f
+        const val BLUR_RADIUS_DP = 20f
         const val RECENT_QUERY = 12
         const val RECENT_SHOWN = 4
     }

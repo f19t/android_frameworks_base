@@ -159,9 +159,13 @@ internal fun SidebarPanel(
                             ) {
                                 Box(
                                     modifier =
+                                        // 只有读不到图标时才垫底色，否则圆形图标四角会露出灰底
                                         Modifier.size(48.dp)
                                             .clip(RoundedCornerShape(14.dp))
-                                            .background(colors.glassFill),
+                                            .background(
+                                                if (icon == null) colors.glassFill
+                                                else Color.Transparent
+                                            ),
                                     contentAlignment = Alignment.Center,
                                 ) {
                                     if (icon != null) {
@@ -177,8 +181,10 @@ internal fun SidebarPanel(
                                     text = label,
                                     color = colors.text,
                                     fontSize = 12.sp,
+                                    lineHeight = 15.sp,
                                     fontWeight = FontWeight.Medium,
-                                    maxLines = 1,
+                                    textAlign = TextAlign.Center,
+                                    maxLines = 2,
                                     overflow = TextOverflow.Ellipsis,
                                 )
                             }
