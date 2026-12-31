@@ -140,11 +140,8 @@ constructor(
                     mainHandler.postDelayed({
                         val intent =
                             Intent(ACTION_ISLAND_CAPTURE).setPackage(ISLAND_PACKAGE)
-                        context.sendBroadcastAsUser(
-                            intent,
-                            UserHandle.CURRENT,
-                            "android.permission.INTERNAL_SYSTEM_WINDOW",
-                        )
+                        // 接收器自己已用权限保护。这里不能再要求接收方持有权限，否则会被系统丢弃
+                        context.sendBroadcastAsUser(intent, UserHandle.CURRENT)
                     }, 220L)
                 },
                 onToolScreenshot = {

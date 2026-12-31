@@ -74,6 +74,8 @@ import com.android.systemui.res.R
 @Composable
 internal fun SidebarPanel(
     apps: List<String>,
+    /** 没有设置常用应用，显示的是最近用过的。 */
+    appsAreRecent: Boolean,
     blurEnabled: Boolean,
     onOpenApp: (String) -> Unit,
     onToolIslandCapture: () -> Unit,
@@ -119,7 +121,11 @@ internal fun SidebarPanel(
                 .padding(start = 12.dp, end = 12.dp, top = 18.dp, bottom = 12.dp),
     ) {
         Text(
-            text = stringResource(R.string.ext_sidebar_apps_header),
+            text =
+                stringResource(
+                    if (appsAreRecent) R.string.ext_sidebar_recent_header
+                    else R.string.ext_sidebar_apps_header
+                ),
             color = colors.textSecondary,
             fontSize = 13.sp,
             fontWeight = FontWeight.Medium,
@@ -207,7 +213,7 @@ internal fun SidebarPanel(
                 )
                 ToolButton(
                     label = stringResource(R.string.ext_sidebar_tool_screenshot),
-                    iconRes = R.drawable.ic_ext_tile_controls,
+                    iconRes = R.drawable.ic_ext_screenshot,
                     modifier = Modifier.weight(1f),
                     onClick = onToolScreenshot,
                 )

@@ -17,7 +17,10 @@
 package com.android.systemui.ext.sidebar
 
 import android.annotation.SuppressLint
+import android.app.ActivityManager
 import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
 import android.content.res.Configuration
 import android.graphics.PixelFormat
 import android.graphics.Rect
@@ -28,6 +31,7 @@ import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.View
 import android.view.WindowManager
+import android.view.animation.PathInterpolator
 import android.widget.FrameLayout
 import androidx.compose.ui.platform.ComposeView
 import com.android.systemui.compose.ComposeInitializer
@@ -188,6 +192,8 @@ internal class SidebarWindow(
     private fun showPanel() {
         if (isExpanded) return
         val blurEnabled = windowManager.isCrossWindowBlurEnabled
+        val pinnedApps = currentSettings.apps
+        val apps = pinnedApps.ifEmpty { recentApps() }
 
         val container =
             object : FrameLayout(context) {
@@ -218,7 +224,8 @@ internal class SidebarWindow(
             ComposeView(context).apply {
                 setContent {
                     SidebarPanel(
-                        apps = currentSettings.apps,
+                        apps = apps,
+                        appsAreRecent = pinnedApps.isEmpty() && apps.isNotEmpty(),
                         blurEnabled = blurEnabled,
                         onOpenApp = { pkg ->
                             hidePanel()
@@ -290,16 +297,92 @@ internal class SidebarWindow(
             panelContainer = container
             isExpanded = true
         } catch (_: Exception) {
+            return
         }
+        // 从感应条所在的一侧滑入
+        composeView.translationX = panelOffset()
+        composeView.alpha = 0f
+        composeView
+            .animate()
+            .translationX(0f)
+            .alpha(1f)
+            .setDuration(PANEL_ENTER_MS)
+            .setInterpolator(PathInterpolator(0.2f, 0.9f, 0.2f, 1f))
+            .start()
     }
+
+    private fun panelOffset(): Float =
+        dp(PANEL_TRAVEL_DP).toFloat() * if (currentSettings.isRight) 1f else -1f
+
+    /** 没有设置常用应用时，用最近打开过的几个顶上，免得首次打开是空的。 */
+    @Suppress("DEPRECATION")
+    private fun recentApps(): List<String> =
+        try {
+            val home =
+                context.packageManager
+                    .resolveActivity(
+                        Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME),
+                        PackageManager.MATCH_DEFAULT_ONLY,
+                    )
+                    ?.activityInfo
+                    ?.packageName
+            context
+                .getSystemService(ActivityManager::class.java)
+                ?.getRecentTasks(RECENT_QUERY, ActivityManager.RECENT_IGNORE_UNAVAILABLE)
+                .orEmpty()
+                .mapNotNull { it.baseIntent.component?.packageName }
+                .distinct()
+                .filter {
+                    it != home &&
+                        it != context.packageName &&
+                        context.packageManager.getLaunchIntentForPackage(it) != null
+                }
+                .take(RECENT_SHOWN)
+        } catch (_: RuntimeException) {
+            emptyList()
+        }
 
     fun hidePanel() {
         val v = panelContainer ?: return
         panelContainer = null
         isExpanded = false
-        try {
-            windowManager.removeViewImmediate(v)
-        } catch (_: Exception) {
+        val remove = Runnable {
+            try {
+                windowManager.removeViewImmediate(v)
+            } catch (_: Exception) {
+            }
         }
+        val content = v.getChildAt(0)
+        if (content == null || !v.isAttachedToWindow) {
+            remove.run()
+            return
+        }
+        // 退场期间不再接收触摸，不挡住下面的界面
+        (v.layoutParams as? WindowManager.LayoutParams)?.let {
+            it.flags =
+                it.flags or
+                    WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or
+                    WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
+            try {
+                windowManager.updateViewLayout(v, it)
+            } catch (_: Exception) {
+            }
+        }
+        // 截屏等工具在面板收起 180 毫秒后才执行，退场要在此之前结束
+        content
+            .animate()
+            .translationX(panelOffset())
+            .alpha(0f)
+            .setDuration(PANEL_EXIT_MS)
+            .withEndAction(remove)
+            .start()
+    }
+
+    private companion object {
+        const val PANEL_ENTER_MS = 280L
+        const val PANEL_EXIT_MS = 130L
+        const val PANEL_TRAVEL_DP = 60f
+        const val RECENT_QUERY = 12
+        const val RECENT_SHOWN = 4
     }
 }

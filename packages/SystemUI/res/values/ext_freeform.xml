@@ -4,14 +4,15 @@
     <bool name="config_ext_freeform">true</bool>
     <bool name="config_ext_sidebar">true</bool>
 
-    <string name="ext_sidebar_apps_header">小窗打开</string>
+    <string name="ext_sidebar_apps_header">用小窗打开</string>
+    <string name="ext_sidebar_recent_header">最近用过</string>
     <string name="ext_sidebar_tools_header">工具</string>
     <string name="ext_sidebar_tool_island">截屏上岛</string>
     <string name="ext_sidebar_tool_screenshot">截屏</string>
     <string name="ext_sidebar_tool_record">录屏</string>
     <string name="ext_sidebar_tool_lock">锁屏</string>
     <string name="ext_sidebar_edit">编辑</string>
-    <string name="ext_sidebar_empty">点击下方编辑添加常用应用</string>
+    <string name="ext_sidebar_empty">点“编辑”添加常用应用</string>
     <string name="ext_freeform_hun_hint">松手用小窗打开</string>
     <bool name="config_ext_sidebar_transfer">true</bool>
     <string name="ext_sidebar_transfer">中转站</string>

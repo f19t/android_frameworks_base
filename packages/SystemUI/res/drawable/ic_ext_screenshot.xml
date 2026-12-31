@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 自绘图标，1.8dp 圆角线条，与其他 ic_ext 图标同一套规格 -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <path
+        android:pathData="M4.5,8.5V7a2.5,2.5 0 0 1 2.5,-2.5h1.5M15.5,4.5H17a2.5,2.5 0 0 1 2.5,2.5v1.5M19.5,15.5V17a2.5,2.5 0 0 1 -2.5,2.5h-1.5M8.5,19.5H7a2.5,2.5 0 0 1 -2.5,-2.5v-1.5"
+        android:strokeWidth="1.8"
+        android:strokeColor="#FFFFFFFF"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round" />
+    <path
+        android:pathData="M9.2,12a2.8,2.8 0 1 1 5.6,0a2.8,2.8 0 1 1 -5.6,0z"
+        android:strokeWidth="1.8"
+        android:strokeColor="#FFFFFFFF"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round" />
+</vector>

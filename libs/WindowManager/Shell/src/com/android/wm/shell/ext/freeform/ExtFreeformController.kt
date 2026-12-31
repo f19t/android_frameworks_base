@@ -48,6 +48,7 @@ import com.android.wm.shell.splitscreen.SplitScreenController
 import com.android.wm.shell.sysui.ShellInit
 import com.android.wm.shell.transition.Transitions
 import java.util.Optional
+import kotlin.math.abs
 
 /**
  * 自研小窗核心控制器（内屏 DEFAULT_DISPLAY 专用，外接屏桌面模式零干预）。
@@ -110,6 +111,28 @@ class ExtFreeformController(
 
     fun getTaskState(taskId: Int): ExtFreeformTaskState? = tasks[taskId]
 
+    // ==================== 层级 ====================
+
+    /**
+     * 小窗始终在普通应用和桌面之上。不设置的话，按主屏键或打开其他应用时内容会沉到底下，
+     * 只剩边框悬在屏幕上。
+     *
+     * @param interactive 普通小窗可以获得焦点；迷你和贴边时把焦点让给下面的应用。
+     */
+    private fun pinOnTop(state: ExtFreeformTaskState, interactive: Boolean) {
+        val wct = WindowContainerTransaction()
+        wct.setAlwaysOnTop(state.taskInfo.token, true)
+        wct.setFocusable(state.taskInfo.token, interactive)
+        if (interactive) wct.reorder(state.taskInfo.token, true)
+        shellTaskOrganizer.applyTransaction(wct)
+    }
+
+    /** 离开小窗前还原层级和焦点，避免以普通窗口打开时仍然置顶或收不到按键。 */
+    private fun unpin(state: ExtFreeformTaskState, wct: WindowContainerTransaction) {
+        wct.setAlwaysOnTop(state.taskInfo.token, false)
+        wct.setFocusable(state.taskInfo.token, true)
+    }
+
     // ==================== 生命周期 ====================
 
     private fun cloneLeash(sc: SurfaceControl): SurfaceControl =
@@ -124,6 +147,7 @@ class ExtFreeformController(
         val existing = tasks[taskInfo.taskId]
         if (existing != null) {
             existing.taskInfo = taskInfo
+            existing.isTaskVisible = true
             if (!existing.leash.isValid || (leash.isValid && !leash.isSameSurface(existing.leash))) {
                 if (existing.leash.isValid) existing.leash.release()
                 existing.leash = if (leash.isValid) cloneLeash(leash) else SurfaceControl()
@@ -165,6 +189,7 @@ class ExtFreeformController(
         } else {
             tasks.put(state.taskId, state)
             ensureUiHelpers(state)
+            pinOnTop(state, interactive = true)
             reportTombstoneState(state, ExtFreeformConfig.TOMBSTONE_STATE_VISIBLE)
             if (state.leash.isValid) {
                 applyGeometry(startT, state, state.leash)
@@ -176,6 +201,7 @@ class ExtFreeformController(
     fun onTaskInfoChanged(taskInfo: RunningTaskInfo) {
         val state = tasks[taskInfo.taskId] ?: return
         state.taskInfo = taskInfo
+        state.isTaskVisible = taskInfo.isVisible
         val t = SurfaceControl.Transaction()
         syncOrientationAndBounds(state)
         applyGeometry(t, state, state.leash)
@@ -431,7 +457,7 @@ class ExtFreeformController(
         if (state.mode == ExtFreeformMode.EDGE || state.mode == ExtFreeformMode.CLOSED) {
             t.hide(leash)
         } else {
-            val k = state.scale.coerceIn(0.15f, 1.5f)
+            val k = state.drawScale.coerceIn(0.15f, 1.5f)
             val radiusPx =
                 if (state.mode == ExtFreeformMode.MINI) {
                     ExtFreeformConfig.dp(context, ExtFreeformConfig.MINI_CORNER_RADIUS_DP) / k
@@ -440,23 +466,29 @@ class ExtFreeformController(
                 }
             val shadowPx = ExtFreeformConfig.dp(context, ExtFreeformConfig.SHADOW_RADIUS_DP) / k
             t.setMatrix(leash, k, 0f, 0f, k)
-            t.setPosition(leash, state.x, state.y)
+            t.setPosition(leash, state.drawX.toFloat(), state.drawY.toFloat())
             t.setWindowCrop(leash, state.logicalBounds.width(), state.logicalBounds.height())
             t.setCornerRadius(leash, radiusPx)
             t.setShadowRadius(leash, shadowPx)
-            t.show(leash)
+            if (state.isTaskVisible) t.show(leash)
         }
         decorations[state.taskId]?.attachOrUpdate(t)
         overlays[state.taskId]?.update(t, screenW)
     }
 
     private fun clampNormalPosition(state: ExtFreeformTaskState) {
+        val (x, y) = clampedPosition(state.x, state.y, state.visualWidth, state.visualHeight)
+        state.x = x
+        state.y = y
+    }
+
+    private fun clampedPosition(x: Float, y: Float, width: Float, height: Float): Pair<Float, Float> {
         val (screenW, screenH) = displaySize()
         val edge = ExtFreeformConfig.dp(context, ExtFreeformConfig.MIN_EDGE_MARGIN_DP)
         val topSafe = ExtFreeformConfig.dp(context, ExtFreeformConfig.STATUS_BAR_SAFE_TOP_DP) +
             ExtFreeformConfig.dp(context, ExtFreeformConfig.TOP_HANDLE_AREA_HEIGHT_DP)
-        state.x = state.x.coerceIn(edge, (screenW - state.visualWidth - edge).coerceAtLeast(edge))
-        state.y = state.y.coerceIn(topSafe, (screenH - state.visualHeight * 0.3f).coerceAtLeast(topSafe))
+        return x.coerceIn(edge, (screenW - width - edge).coerceAtLeast(edge)) to
+            y.coerceIn(topSafe, (screenH - height * 0.3f).coerceAtLeast(topSafe))
     }
 
     // ==================== 四态切换 ====================
@@ -476,6 +508,7 @@ class ExtFreeformController(
         state.mode = ExtFreeformMode.MINI
         state.miniSlot = slot
         state.enteredMiniAtMs = SystemClock.uptimeMillis()
+        pinOnTop(state, interactive = false)
         reportTombstoneState(state, ExtFreeformConfig.TOMBSTONE_STATE_VISIBLE)
 
         val target = computeMiniTarget(state, screenW, slot)
@@ -514,8 +547,10 @@ class ExtFreeformController(
                 break
             }
         }
+        springs[state.taskId]?.cancel()
         state.mode = ExtFreeformMode.EDGE
         state.edgeSide = side
+        pinOnTop(state, interactive = false)
         reportTombstoneState(state, ExtFreeformConfig.TOMBSTONE_STATE_EDGE_DOCKED)
         val t = SurfaceControl.Transaction()
         applyGeometry(t, state, state.leash)
@@ -526,6 +561,7 @@ class ExtFreeformController(
     private fun restoreToNormal(state: ExtFreeformTaskState) {
         demoteExistingNormalWindow(excludingTaskId = state.taskId)
         state.mode = ExtFreeformMode.FREEFORM
+        pinOnTop(state, interactive = true)
         reportTombstoneState(state, ExtFreeformConfig.TOMBSTONE_STATE_VISIBLE)
         compactMiniSlots()
         val targetScale = state.savedNormalScale.coerceIn(
@@ -534,10 +570,13 @@ class ExtFreeformController(
         )
         val normalW = state.logicalBounds.width() * targetScale
         val normalH = state.logicalBounds.height() * targetScale
+        // 拖到屏幕边收起时记下的位置有一半在屏幕外，恢复前先拉回来
+        val (savedX, savedY) =
+            clampedPosition(state.savedNormalX, state.savedNormalY, normalW, normalH)
         val (targetX, targetY) = avoidActiveMiniWindows(
             state.taskId,
-            state.savedNormalX,
-            state.savedNormalY,
+            savedX,
+            savedY,
             normalW,
             normalH,
         )
@@ -548,6 +587,7 @@ class ExtFreeformController(
         clearImeAdjustment(state)
         reportTombstoneState(state, ExtFreeformConfig.TOMBSTONE_STATE_NONE)
         val wct = WindowContainerTransaction()
+        unpin(state, wct)
         wct.setWindowingMode(state.taskInfo.token, WINDOWING_MODE_FULLSCREEN)
         wct.setBounds(state.taskInfo.token, Rect())
         wct.reorder(state.taskInfo.token, true)
@@ -574,6 +614,9 @@ class ExtFreeformController(
         val bottomTaskId = findUnderlyingFullscreenAppTaskId(state.taskId)
         clearImeAdjustment(state)
         reportTombstoneState(state, ExtFreeformConfig.TOMBSTONE_STATE_NONE)
+        val wct = WindowContainerTransaction()
+        unpin(state, wct)
+        shellTaskOrganizer.applyTransaction(wct)
         if (bottomTaskId != -1) {
             split.startTasks(
                 state.taskId,
@@ -833,6 +876,20 @@ class ExtFreeformController(
         t.apply()
     }
 
+    override fun onBottomDrag(state: ExtFreeformTaskState, dyPx: Float) = onShellMain(state) {
+        springs[state.taskId]?.cancel()
+        // 窗口跟着手指：上推缩小（松手关闭），下拉放大（松手全屏）
+        val progress = (abs(dyPx) / ExtFreeformConfig.dp(context, BOTTOM_DRAG_RANGE_DP)).coerceIn(0f, 1f)
+        val factor = if (dyPx < 0f) 1f - 0.25f * progress else 1f + 0.12f * progress
+        val savedWidth = state.logicalBounds.width() * state.savedNormalScale
+        state.scale = state.savedNormalScale * factor
+        state.x = state.savedNormalX + (savedWidth - state.visualWidth) / 2f
+        state.y = state.savedNormalY + if (dyPx < 0f) dyPx * 0.5f else 0f
+        val t = SurfaceControl.Transaction()
+        applyGeometry(t, state, state.leash)
+        t.apply()
+    }
+
     override fun onBottomDragEnd(state: ExtFreeformTaskState, dyPx: Float, vyDpPerSec: Float) =
         onShellMain(state) {
             val threshold = ExtFreeformConfig.dp(context, ExtFreeformConfig.FULLSCREEN_DRAG_DP)
@@ -843,6 +900,14 @@ class ExtFreeformController(
                 dyPx < -threshold || vyDpPerSec < -ExtFreeformConfig.FLING_THRESHOLD_DP_PER_SEC -> {
                     requestClose(state)
                 }
+                else ->
+                    animateStateTo(
+                        state,
+                        state.savedNormalX,
+                        state.savedNormalY,
+                        state.savedNormalScale,
+                        isOpen = false,
+                    )
             }
         }
 
@@ -981,5 +1046,7 @@ class ExtFreeformController(
 
     companion object {
         private const val TAG = "ExtFreeform"
+        /** 手指移动这么远时，跟手缩放达到最大。 */
+        private const val BOTTOM_DRAG_RANGE_DP = 180f
     }
 }

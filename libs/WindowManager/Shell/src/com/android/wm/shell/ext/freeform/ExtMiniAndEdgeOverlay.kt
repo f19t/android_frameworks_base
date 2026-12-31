@@ -100,19 +100,24 @@ class ExtMiniAndEdgeOverlay(
             val wm = windowManager ?: return@runOnMain
             when (state.mode) {
                 ExtFreeformMode.MINI -> {
+                    if (!state.isTaskVisible) {
+                        // 画面已经不在了，触摸层也要撤，否则屏幕上会有一块点不动的区域
+                        hideAllInternal()
+                        return@runOnMain
+                    }
                     removeViewSafe(edgeView)
                     edgeView = null
                     removeViewSafe(bubbleView)
                     bubbleView = null
 
-                    val w = state.visualWidth.toInt().coerceAtLeast(1)
-                    val h = state.visualHeight.toInt().coerceAtLeast(1)
+                    val w = state.drawWidth
+                    val h = state.drawHeight
                     val lp =
                         miniLp ?: createLp(w, h, "ExtMiniTouch#${state.taskId}").also { miniLp = it }
                     lp.width = w
                     lp.height = h
-                    lp.x = state.x.toInt()
-                    lp.y = state.y.toInt()
+                    lp.x = state.drawX
+                    lp.y = state.drawY
                     val existing = miniView
                     if (existing == null) {
                         val created = buildMiniTouchView()

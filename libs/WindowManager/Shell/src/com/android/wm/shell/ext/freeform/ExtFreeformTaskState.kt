@@ -19,6 +19,7 @@ package com.android.wm.shell.ext.freeform
 import android.app.ActivityManager.RunningTaskInfo
 import android.graphics.Rect
 import android.view.SurfaceControl
+import kotlin.math.roundToInt
 
 /** 小窗状态机。 */
 enum class ExtFreeformMode {
@@ -64,6 +65,8 @@ data class ExtFreeformTaskState(
     var imeSavedLogicalHeight: Int? = null,
     var imeSavedLogicalBottom: Int? = null,
     var lastTombstoneState: Int = -1,
+    /** 任务内容当前是否显示。不显示时边框和触摸层也要收起，否则会留下空壳。 */
+    var isTaskVisible: Boolean = true,
 ) {
     val taskId: Int
         get() = taskInfo.taskId
@@ -76,6 +79,24 @@ data class ExtFreeformTaskState(
 
     val visualHeight: Float
         get() = logicalBounds.height() * scale
+
+    /** 实际绘制用的整数坐标和尺寸。内容和边框是两个图层，各自取整会露出缝隙，所以统一从这里取。 */
+    val drawX: Int
+        get() = x.roundToInt()
+
+    val drawY: Int
+        get() = y.roundToInt()
+
+    val drawWidth: Int
+        get() = visualWidth.roundToInt().coerceAtLeast(1)
+
+    /** 让内容宽度正好等于 [drawWidth] 的缩放系数。 */
+    val drawScale: Float
+        get() = drawWidth.toFloat() / logicalBounds.width().coerceAtLeast(1)
+
+    /** 向下取整，边框会往内容里多盖 1 像素。 */
+    val drawHeight: Int
+        get() = (logicalBounds.height() * drawScale).toInt().coerceAtLeast(1)
 
     fun rememberNormalGeometry() {
         savedNormalX = x
