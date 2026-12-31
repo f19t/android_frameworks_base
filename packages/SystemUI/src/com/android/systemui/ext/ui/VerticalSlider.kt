@@ -48,6 +48,7 @@ import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.disabled
+import androidx.compose.ui.semantics.onLongClick
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.setProgress
 import androidx.compose.ui.unit.Dp
@@ -89,7 +90,6 @@ fun VerticalSlider(
         radius = radius,
         steps = steps,
         onBlocked = onBlocked,
-        onIconClick = null,
         onLongPress = null,
         iconBottomPadding = ICON_BOTTOM,
     ) { tint, _, _ ->
@@ -98,8 +98,9 @@ fun VerticalSlider(
 }
 
 /**
- * 支持底部图标点击（如切换自动亮度）、长按打开详情弹窗与实时进度图标动画的竖滑块。
- * 单独命名以保持旧版 [VerticalSlider] 签名 100% 兼容。
+ * 支持长按展开与实时进度图标动画的竖滑块。单独命名以保持旧版 [VerticalSlider] 的签名不变。
+ *
+ * 长按后不用抬手，可以接着拖动。
  */
 @Composable
 fun InteractiveVerticalSlider(
@@ -111,7 +112,6 @@ fun InteractiveVerticalSlider(
     radius: Dp = 40.dp,
     steps: Int = 0,
     onBlocked: (() -> Unit)? = null,
-    onIconClick: (() -> Unit)? = null,
     onLongPress: (() -> Unit)? = null,
     icon: @Composable (tint: Color, covered: Boolean, progress: () -> Float) -> Unit,
 ) {
@@ -124,7 +124,6 @@ fun InteractiveVerticalSlider(
         radius = radius,
         steps = steps,
         onBlocked = onBlocked,
-        onIconClick = onIconClick,
         onLongPress = onLongPress,
         iconBottomPadding = INTERACTIVE_ICON_BOTTOM,
         icon = icon,
@@ -141,7 +140,6 @@ private fun VerticalSliderCore(
     radius: Dp,
     steps: Int,
     onBlocked: (() -> Unit)?,
-    onIconClick: (() -> Unit)?,
     onLongPress: (() -> Unit)?,
     iconBottomPadding: Dp,
     icon: @Composable (tint: Color, covered: Boolean, progress: () -> Float) -> Unit,
@@ -156,7 +154,6 @@ private fun VerticalSliderCore(
     val currentOnChange by rememberUpdatedState(onChange)
     val currentOnFinished by rememberUpdatedState(onFinished)
     val currentOnBlocked by rememberUpdatedState(onBlocked)
-    val currentOnIconClick by rememberUpdatedState(onIconClick)
     val currentOnLongPress by rememberUpdatedState(onLongPress)
 
     var settling by remember { mutableStateOf(false) }
@@ -189,6 +186,12 @@ private fun VerticalSliderCore(
             .semantics {
                 contentDescription = label
                 if (onBlocked != null) disabled()
+                if (onLongPress != null) {
+                    onLongClick {
+                        currentOnLongPress?.invoke()
+                        true
+                    }
+                }
                 setProgress { target ->
                     if (currentOnBlocked != null) return@setProgress false
                     val new = target.coerceIn(0f, 1f)
@@ -198,7 +201,7 @@ private fun VerticalSliderCore(
                 }
             }
             .pointerInput(Unit) {
-                val iconHitZonePx = ICON_HIT_HEIGHT.toPx()
+                val expandedHeight = EXPANDED_DRAG_HEIGHT.toPx()
                 val touchSlop = viewConfiguration.touchSlop
                 val longPressTimeout = viewConfiguration.longPressTimeoutMillis
                 awaitEachGesture {
@@ -245,44 +248,25 @@ private fun VerticalSliderCore(
 
                     longPressJob?.cancel()
 
-                    if (longPressed) {
-                        // 长按已触发，等待手指抬起，不改动滑块数值
-                        while (true) {
-                            val event = awaitPointerEvent()
-                            val change = event.changes.firstOrNull { it.id == down.id } ?: break
-                            change.consume()
-                            if (change.changedToUpIgnoreConsumed()) break
-                        }
-                        return@awaitEachGesture
-                    }
-
-                    if (releasedEarly || !dragStarted) {
-                        val blocked = currentOnBlocked
-                        if (blocked != null) {
-                            blocked()
-                        } else if (
-                            currentOnIconClick != null &&
-                                down.position.y >= size.height - iconHitZonePx
-                        ) {
-                            currentOnIconClick?.invoke()
-                        }
-                        return@awaitEachGesture
-                    }
-
                     val blocked = currentOnBlocked
                     if (blocked != null) {
-                        blocked()
+                        if (!longPressed) blocked()
                         return@awaitEachGesture
                     }
+                    if (releasedEarly || !(dragStarted || longPressed)) return@awaitEachGesture
+
+                    // 长按后屏幕上显示的是放大的滑块，按它的高度换算，手指才跟得上
+                    val dragHeight = if (longPressed) expandedHeight else size.height.toFloat()
 
                     var position = shown.value
                     var rawOverdrag = 0f
                     var hitEdge = position == 0f || position == 1f
                     var lastStep = if (steps > 0) (position * (steps + 1)).roundToInt() else -1
                     dragging = true
+                    var moved = false
                     try {
                         verticalDrag(startPointer.id) { change ->
-                            val delta = -change.positionChange().y / size.height
+                            val delta = -change.positionChange().y / dragHeight
                             change.consume()
                             val old = position
                             val unclamped = old + delta
@@ -298,6 +282,7 @@ private fun VerticalSliderCore(
                             }
                             position = unclamped.coerceIn(0f, 1f)
                             if (position == old) return@verticalDrag
+                            moved = true
                             val atEdge = position == 0f || position == 1f
                             if (atEdge && !hitEdge) {
                                 ExtHaptics.sliderEdge(view)
@@ -315,7 +300,8 @@ private fun VerticalSliderCore(
                             scope.launch { shown.snapTo(position) }
                             currentOnChange(position)
                         }
-                        currentOnFinished(position)
+                        // 长按后没有拖动就抬手，不算调节
+                        if (moved || !longPressed) currentOnFinished(position)
                     } finally {
                         dragging = false
                         if (rawOverdrag != 0f || overdrag.value != 0f) {
@@ -342,7 +328,8 @@ private fun VerticalSliderCore(
 
 private val ICON_BOTTOM = 18.dp
 private val INTERACTIVE_ICON_BOTTOM = 15.dp
-private val ICON_HIT_HEIGHT = 64.dp
+/** 长按展开后大滑块的高度，拖动距离按它换算。 */
+internal val EXPANDED_DRAG_HEIGHT = 336.dp
 private const val COVERED = 0.18f
 private const val SETTLE_MS = 100L
 private const val OVERDRAG_FACTOR = 0.15f

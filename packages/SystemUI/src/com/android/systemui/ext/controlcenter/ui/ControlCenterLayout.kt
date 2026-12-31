@@ -38,6 +38,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
@@ -62,14 +63,16 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionOnScreen
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -87,6 +90,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.unit.toSize
 import com.android.systemui.ext.media.ExtMedia
 import com.android.systemui.ext.ui.ExtColors
 import com.android.systemui.ext.ui.ExtHaptics
@@ -103,6 +107,8 @@ object ControlCenterDimens {
     val RowHeight = 72.dp
     val TileCircle = 64.dp
     val TileIcon = 30.dp
+    /** 亮度和音量滑块的宽度，比一列窄，省下的宽度给媒体卡片。 */
+    val SliderWidth = 60.dp
     /** 横屏或大屏幕上不铺满，否则滑块和卡片会过宽。 */
     val MaxWidth = 480.dp
     const val Columns = 4
@@ -172,9 +178,8 @@ class SliderUi(
     val onBlocked: (() -> Unit)? = null,
     /** 两端之间还有几级，0 表示连续。 */
     val steps: Int = 0,
-    val autoMode: Boolean = false,
-    val onIconClick: (() -> Unit)? = null,
-    val onLongPress: (() -> Unit)? = null,
+    /** 参数是滑块在屏幕上的位置和当前的值。 */
+    val onLongPress: ((Rect, Float) -> Unit)? = null,
 )
 
 /**
@@ -227,18 +232,13 @@ fun ControlCenterLayout(
             horizontalArrangement = spacedBy(ControlCenterDimens.Gap),
         ) {
             MediaCard(media, listening, Modifier.weight(1f).fillMaxHeight())
-            Row(
-                Modifier.weight(1f).fillMaxHeight(),
-                horizontalArrangement = spacedBy(ControlCenterDimens.Gap),
-            ) {
-                if (brightness != null) {
-                    BrightnessSlider(brightness, R.string.ext_cc_brightness)
+            if (brightness != null) {
+                Slider(brightness, R.string.ext_cc_brightness) { tint, progress ->
+                    DynamicSunIcon(tint, progress)
                 }
-                Slider(
-                    volume,
-                    if (volume.value > 0f) R.drawable.ic_ext_vol else R.drawable.ic_ext_vol_mute,
-                    R.string.ext_cc_volume,
-                )
+            }
+            Slider(volume, R.string.ext_cc_volume) { tint, _ ->
+                VolumeIcon(tint, muted = volume.value <= 0f)
             }
         }
         CardRow(Modifier.row(3)) {
@@ -357,7 +357,11 @@ private fun WideTile(slot: TileSlot, modifier: Modifier) {
     val colors = ExtColors.current
     val view = LocalView.current
     val tile = slot.state()
-    slot.Container({ colors.glass }, CARD_SHAPE, modifier.extPressScale(tile.available)) { actions ->
+    slot.Container(
+        { colors.glass },
+        CARD_SHAPE,
+        modifier.blockTaps().extPressScale(tile.available),
+    ) { actions ->
         Row(
             Modifier.fillMaxSize()
                 // Container 只按形状画底色，不裁剪内容，按压效果要自己裁
@@ -436,7 +440,8 @@ private fun RoundTile(slot: TileSlot, modifier: Modifier) {
     // 文字标签和圆形图标是同一个按钮，点文字也要有反应
     var labelClick by remember { mutableStateOf<(() -> Unit)?>(null) }
     Column(
-        modifier.alpha(if (tile.available) 1f else DISABLED_ALPHA),
+        // 按钮两侧也算按钮，点偏了不会退出控制中心
+        modifier.blockTaps().alpha(if (tile.available) 1f else DISABLED_ALPHA),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = spacedBy(6.dp),
     ) {
@@ -532,7 +537,12 @@ private fun Labels(title: String, secondary: String?, marquee: Boolean = false) 
 }
 
 @Composable
-private fun RowScope.BrightnessSlider(slider: SliderUi, label: Int) {
+private fun Slider(
+    slider: SliderUi,
+    label: Int,
+    icon: @Composable (tint: Color, progress: () -> Float) -> Unit,
+) {
+    var coordinates by remember { mutableStateOf<LayoutCoordinates?>(null) }
     InteractiveVerticalSlider(
         value = slider.value,
         label = stringResource(label),
@@ -540,39 +550,33 @@ private fun RowScope.BrightnessSlider(slider: SliderUi, label: Int) {
         onFinished = slider.onFinished,
         onBlocked = slider.onBlocked,
         steps = slider.steps,
-        onIconClick = slider.onIconClick,
-        onLongPress = slider.onLongPress,
-        modifier = Modifier.weight(1f).fillMaxHeight(),
-    ) { tint, covered, progress ->
-        DynamicSunIcon(
-            tint = tint,
-            progress = progress,
-            autoMode = slider.autoMode,
-            covered = covered,
-            showAutoBadge = true,
-        )
+        onLongPress =
+            slider.onLongPress?.let { onLongPress ->
+                {
+                    coordinates
+                        ?.takeIf { it.isAttached }
+                        ?.let {
+                            onLongPress(Rect(it.positionOnScreen(), it.size.toSize()), slider.value)
+                        }
+                }
+            },
+        modifier =
+            Modifier.width(ControlCenterDimens.SliderWidth)
+                .fillMaxHeight()
+                .onGloballyPositioned { coordinates = it },
+    ) { tint, _, progress ->
+        icon(tint, progress)
     }
 }
 
 @Composable
-private fun RowScope.Slider(slider: SliderUi, icon: Int, label: Int) {
-    InteractiveVerticalSlider(
-        value = slider.value,
-        label = stringResource(label),
-        onChange = slider.onChange,
-        onFinished = slider.onFinished,
-        onBlocked = slider.onBlocked,
-        steps = slider.steps,
-        onLongPress = slider.onLongPress,
-        modifier = Modifier.weight(1f).fillMaxHeight(),
-    ) { tint, _, _ ->
-        Icon(
-            painterResource(icon),
-            contentDescription = null,
-            Modifier.size(ControlCenterDimens.TileIcon),
-            tint = tint,
-        )
-    }
+internal fun VolumeIcon(tint: Color, muted: Boolean) {
+    Icon(
+        painterResource(if (muted) R.drawable.ic_ext_vol_mute else R.drawable.ic_ext_vol),
+        contentDescription = null,
+        Modifier.size(ControlCenterDimens.TileIcon),
+        tint = tint,
+    )
 }
 
 @Composable
@@ -632,6 +636,7 @@ private fun RingerCard(current: Ringer, onSelect: (Ringer) -> Unit, modifier: Mo
     val view = LocalView.current
     Row(
         modifier
+            .blockTaps()
             .clip(CARD_SHAPE)
             .background(colors.glass)
             .padding(horizontal = 10.dp)
@@ -675,6 +680,7 @@ private fun MediaCard(media: ExtMedia?, listening: () -> Boolean, modifier: Modi
     val view = LocalView.current
     Column(
         modifier
+            .blockTaps()
             .clip(RoundedCornerShape(32.dp))
             .background(colors.glass)
             .then(

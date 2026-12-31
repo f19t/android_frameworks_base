@@ -125,6 +125,7 @@ import com.android.systemui.ext.controlcenter.ControlCenter
 import com.android.systemui.ext.controlcenter.ControlCenterViewModel
 import com.android.systemui.ext.controlcenter.ui.ControlCenterContent
 import com.android.systemui.ext.controlcenter.ui.ControlCenterEditMode
+import com.android.systemui.ext.controlcenter.ui.closeControlCenterOnTap
 import com.android.systemui.ext.splitshade.SplitShade
 import com.android.systemui.initOnBackPressedDispatcherOwner
 import com.android.systemui.keyboard.shortcut.ui.composable.InteractionsConfig
@@ -847,6 +848,12 @@ constructor(
                                     )
                                 }
                                 .onSizeChanged { viewModel.qsScrollHeight = it.height }
+                                .closeControlCenterOnTap(
+                                    canClose = {
+                                        viewModel.isQsFullyExpanded && !viewModel.isEditing
+                                    },
+                                    onClose = controlCenterViewModel::close,
+                                )
                                 .verticalScroll(scrollState)
                                 .padding(bottom = 8.dp)
                                 .sysuiResTag(ResIdTags.qsScroll)

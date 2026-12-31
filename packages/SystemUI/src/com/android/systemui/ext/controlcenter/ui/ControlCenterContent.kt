@@ -19,24 +19,31 @@ package com.android.systemui.ext.controlcenter.ui
 import android.content.Context
 import android.content.Intent
 import android.provider.AlarmClock
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.Icon as ComposeIcon
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.material3.Icon as ComposeIcon
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.changedToUp
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.platform.LocalView
@@ -46,13 +53,16 @@ import androidx.compose.ui.unit.Dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.android.compose.animation.Expandable
 import com.android.compose.animation.rememberExpandableController
+import com.android.settingslib.volume.shared.model.AudioStreamModel
 import com.android.systemui.brightness.domain.model.GammaBrightness
 import com.android.systemui.brightness.ui.viewmodel.BrightnessSliderViewModel
 import com.android.systemui.brightness.ui.viewmodel.Drag
 import com.android.systemui.common.shared.model.Icon
+import com.android.systemui.ext.controlcenter.ControlCenter
 import com.android.systemui.ext.controlcenter.ControlCenterViewModel
 import com.android.systemui.ext.ui.ExtColors
 import com.android.systemui.ext.ui.ExtHaptics
+import com.android.systemui.ext.ui.ExtMotion
 import com.android.systemui.qs.footer.ui.viewmodel.FooterActionsViewModel
 import com.android.systemui.qs.panels.ui.compose.TileListener
 import com.android.systemui.qs.panels.ui.compose.infinitegrid.SmallTileContent
@@ -104,8 +114,22 @@ fun ControlCenterContent(
     val activeDeviceName by viewModel.activeDeviceName.collectAsStateWithLifecycle(null)
     val settings by footerViewModel.settings.collectAsStateWithLifecycle(null)
 
+    // 长按展开滑块时让出位置，只留模糊的背景
+    val visibility by
+        animateFloatAsState(
+            if (viewModel.isSliderExpanded) 0f else 1f,
+            ExtMotion.fade(),
+            label = "control_center_visibility",
+        )
+
     Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.TopCenter) {
         ControlCenterLayout(
+            modifier =
+                Modifier.graphicsLayer {
+                    alpha = visibility
+                    scaleX = 0.94f + 0.06f * visibility
+                    scaleY = scaleX
+                },
             progress = progress,
             listening = listening,
             time = clock.time,
@@ -135,26 +159,14 @@ fun ControlCenterContent(
             media = media,
             brightness =
                 if (showBrightness) {
-                    brightness(
+                    brightnessSlider(
                         viewModel = containerViewModel.brightnessSliderViewModel,
-                        onLongPress = {
-                            viewModel.openBrightnessSheet(
-                                containerViewModel.brightnessSliderViewModel
-                            )
-                        },
+                        onLongPress = viewModel::expandBrightness,
                     )
                 } else {
                     null
                 },
-            volume =
-                SliderUi(
-                    value = volume?.let { ControlCenterViewModel.toLevel(it) } ?: 0f,
-                    onChange = { level -> volume?.let { viewModel.setVolume(level, it) } },
-                    onFinished = { level -> volume?.let { viewModel.setVolume(level, it) } },
-                    steps =
-                        volume?.let { (it.maxVolume - it.minVolume - 1).coerceAtLeast(0) } ?: 0,
-                    onLongPress = viewModel::openVolumePanel,
-                ),
+            volume = volumeSlider(viewModel, volume, 0f, onLongPress = viewModel::expandVolume),
             connectedDevices = devices,
             activeDeviceName = activeDeviceName,
             onDevices = viewModel::openDevices,
@@ -164,16 +176,70 @@ fun ControlCenterContent(
     }
 }
 
+/**
+ * 点空白处退出控制中心。
+ *
+ * 加在滚动容器上，按钮和卡片会先消费按下的事件，轮不到这里。滑动、长按和多指都不算点击。
+ */
+internal fun Modifier.closeControlCenterOnTap(
+    canClose: () -> Boolean,
+    onClose: () -> Unit,
+): Modifier =
+    if (!ControlCenter.enabled) this
+    else
+        pointerInput(Unit) {
+            awaitEachGesture {
+                val down = awaitFirstDown()
+                while (true) {
+                    val event = awaitPointerEvent()
+                    val change = event.changes.singleOrNull() ?: return@awaitEachGesture
+                    if (
+                        change.id != down.id ||
+                            change.isConsumed ||
+                            change.uptimeMillis - down.uptimeMillis >
+                                viewConfiguration.longPressTimeoutMillis ||
+                            (change.position - down.position).getDistance() >
+                                viewConfiguration.touchSlop
+                    ) {
+                        return@awaitEachGesture
+                    }
+                    if (change.changedToUp()) {
+                        change.consume()
+                        if (canClose()) onClose()
+                        return@awaitEachGesture
+                    }
+                }
+            }
+        }
+
+/** 卡片里点不动的地方，点了也不退出控制中心。 */
+internal fun Modifier.blockTaps(): Modifier =
+    pointerInput(Unit) { awaitEachGesture { awaitFirstDown().consume() } }
+
+/** @param initialLevel 还没有读到音量时先显示的值 */
+internal fun volumeSlider(
+    viewModel: ControlCenterViewModel,
+    volume: AudioStreamModel?,
+    initialLevel: Float,
+    onLongPress: ((Rect, Float) -> Unit)?,
+) =
+    SliderUi(
+        value = volume?.let { ControlCenterViewModel.toLevel(it) } ?: initialLevel,
+        onChange = { level -> volume?.let { viewModel.setVolume(level, it) } },
+        onFinished = { level -> volume?.let { viewModel.setVolume(level, it) } },
+        steps = volume?.let { (it.maxVolume - it.minVolume - 1).coerceAtLeast(0) } ?: 0,
+        onLongPress = onLongPress,
+    )
+
 @Composable
-private fun brightness(
+internal fun brightnessSlider(
     viewModel: BrightnessSliderViewModel,
-    onLongPress: () -> Unit,
+    onLongPress: ((Rect, Float) -> Unit)?,
 ): SliderUi? {
     val current = viewModel.currentBrightness
     // 还没有读到亮度
     if (current == BrightnessSliderViewModel.initialValue) return null
     val context = LocalContext.current
-    val view = LocalView.current
     val scope = rememberCoroutineScope()
     val restriction by
         viewModel.policyRestriction.collectAsStateWithLifecycle(PolicyRestriction.NoRestriction)
@@ -205,11 +271,6 @@ private fun brightness(
                 }
                 else -> null
             },
-        autoMode = viewModel.autoMode,
-        onIconClick = {
-            ExtHaptics.toggle(view, !viewModel.autoMode)
-            viewModel.onIconClick()
-        },
         onLongPress = onLongPress,
     )
 }

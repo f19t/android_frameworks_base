@@ -108,15 +108,16 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 /**
- * 创建控制中心底部弹窗。保持与 feature/volume-style 解耦，不跨功能包引用。
+ * 创建控制中心的全屏弹窗，默认是底部弹窗的样式。保持与 feature/volume-style 解耦，不跨功能包引用。
  */
 fun SystemUIDialogFactory.createControlCenterDialog(
     context: Context = this.applicationContext,
+    theme: Int = R.style.Theme_SystemUI_BottomSheet,
     content: @Composable (SystemUIDialog) -> Unit
 ): ComponentSystemUIDialog =
     create(
         context = context,
-        theme = R.style.Theme_SystemUI_BottomSheet,
+        theme = theme,
         refreshBackgroundOnThemeChange = false,
         dialogDelegate = EdgeToEdgeDialogDelegate(),
         content = content,

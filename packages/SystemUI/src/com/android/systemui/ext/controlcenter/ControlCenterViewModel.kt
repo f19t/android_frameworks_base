@@ -20,11 +20,12 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.media.AudioManager
-import android.provider.Settings
 import android.text.format.DateFormat
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.geometry.Rect
 import com.android.settingslib.volume.data.repository.AudioRepository
 import com.android.settingslib.volume.domain.interactor.AudioVolumeInteractor
 import com.android.settingslib.volume.shared.model.AudioStream
@@ -34,14 +35,20 @@ import com.android.systemui.brightness.ui.viewmodel.BrightnessSliderViewModel
 import com.android.systemui.broadcast.BroadcastDispatcher
 import com.android.systemui.dagger.SysUISingleton
 import com.android.systemui.dagger.qualifiers.Application
-import com.android.systemui.ext.controlcenter.ui.ControlCenterBrightnessSheet
+import com.android.systemui.ext.controlcenter.ui.ExpandedBrightness
+import com.android.systemui.ext.controlcenter.ui.ExpandedVolume
 import com.android.systemui.ext.controlcenter.ui.Ringer
 import com.android.systemui.ext.controlcenter.ui.createControlCenterDialog
 import com.android.systemui.ext.media.ExtMedia
 import com.android.systemui.ext.media.ExtMediaSource
 import com.android.systemui.plugins.ActivityStarter
+import com.android.systemui.plugins.statusbar.StatusBarStateController
 import com.android.systemui.qs.pipeline.domain.interactor.CurrentTilesInteractor
+import com.android.systemui.res.R
 import com.android.systemui.settings.UserTracker
+import com.android.systemui.shade.ShadeController
+import com.android.systemui.shade.domain.interactor.ShadeBackActionInteractor
+import com.android.systemui.statusbar.StatusBarState
 import com.android.systemui.statusbar.phone.SystemUIDialog
 import com.android.systemui.statusbar.phone.SystemUIDialogFactory
 import com.android.systemui.statusbar.policy.BluetoothController
@@ -82,12 +89,17 @@ constructor(
     private val currentTilesInteractor: CurrentTilesInteractor,
     private val volumeNavigator: Lazy<VolumeNavigator>,
     private val volumePanelNavigation: Lazy<VolumePanelNavigationInteractor>,
+    private val brightnessViewModelFactory: BrightnessSliderViewModel.Factory,
+    private val displayModes: ControlCenterDisplayModes,
+    private val statusBarStateController: StatusBarStateController,
+    private val shadeController: Lazy<ShadeController>,
+    private val shadeBackAction: Lazy<ShadeBackActionInteractor>,
     mediaSource: ExtMediaSource,
 ) {
     private val mediaStream = AudioStream(AudioManager.STREAM_MUSIC)
     private var latestMediaPackage: String? = null
     private var latestConnectedCount: Int = 0
-    private var brightnessDialog: SystemUIDialog? = null
+    private var sliderDialog: SystemUIDialog? = null
 
     /** 拖动时会很快产生很多次修改，只保留最新的一次，依次执行，避免先后顺序错乱。 */
     private val requestedVolume = Channel<Int>(Channel.CONFLATED)
@@ -101,6 +113,10 @@ constructor(
 
     /** 已添加、但因当前不可用而没有显示的磁贴。 */
     internal var hiddenTiles by mutableStateOf(emptySet<String>())
+
+    /** 有滑块长按展开时，控制中心的其他内容淡出，只留背景。 */
+    internal var isSliderExpanded by mutableStateOf(false)
+        private set
 
     val media: Flow<ExtMedia?> = mediaSource.current
 
@@ -200,6 +216,10 @@ constructor(
         requestedVolume.trySend(toVolume(level, stream))
     }
 
+    fun setMediaMuted(muted: Boolean) {
+        scope.launch { volumeInteractor.setMuted(mediaStream, muted) }
+    }
+
     fun setRinger(ringer: Ringer) {
         val mode =
             when (ringer) {
@@ -215,7 +235,7 @@ constructor(
         }
     }
 
-    /** 长按音量滑块：打开包含媒体、通话、铃声等全部音量的面板。 */
+    /** 打开包含媒体、通话、铃声等全部音量的面板。 */
     fun openVolumePanel() {
         volumeNavigator.get().openVolumePanel(volumePanelNavigation.get().getVolumePanelRoute())
     }
@@ -224,25 +244,65 @@ constructor(
         extDevicesDialogController.show(latestMediaPackage, latestConnectedCount)
     }
 
-    fun openBrightnessSheet(brightnessViewModel: BrightnessSliderViewModel) {
-        brightnessDialog?.dismiss()
-        val dialog =
-            systemUIDialogFactory.createControlCenterDialog { d ->
-                ControlCenterBrightnessSheet(
-                    viewModel = brightnessViewModel,
-                    onOpenDisplaySettings = {
-                        d.dismiss()
-                        activityStarter.postStartActivityDismissingKeyguard(
-                            Intent(Settings.ACTION_DISPLAY_SETTINGS)
-                                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
-                            0,
-                        )
-                    },
-                    onDismiss = { d.dismiss() },
+    /** 点控制中心的空白处：解锁时收起整个面板，锁屏上只收起控制中心。 */
+    fun close() {
+        if (statusBarStateController.state == StatusBarState.SHADE) {
+            shadeController.get().animateCollapseShade()
+        } else {
+            shadeBackAction.get().animateCollapseQs(false)
+        }
+    }
+
+    /**
+     * 长按亮度滑块。
+     *
+     * @param origin 滑块在屏幕上的位置，从这里放大
+     * @param level 当前亮度，从 0 到 1，展开的第一帧先用它
+     */
+    internal fun expandBrightness(origin: Rect, level: Float) = showExpandedSlider { dialog ->
+        ExpandedBrightness(
+            origin = origin,
+            initialLevel = level,
+            viewModelFactory = brightnessViewModelFactory,
+            displayModes = displayModes,
+            onExpandedChange = { isSliderExpanded = it },
+            onOpenSettings = { intent ->
+                dialog.dismiss()
+                activityStarter.postStartActivityDismissingKeyguard(
+                    intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+                    0,
                 )
+            },
+            onDismiss = { dialog.dismiss() },
+        )
+    }
+
+    /** 长按音量滑块，参数同 [expandBrightness]。 */
+    internal fun expandVolume(origin: Rect, level: Float) = showExpandedSlider { dialog ->
+        ExpandedVolume(
+            origin = origin,
+            initialLevel = level,
+            viewModel = this,
+            onExpandedChange = { isSliderExpanded = it },
+            onDismiss = { dialog.dismiss() },
+        )
+    }
+
+    private fun showExpandedSlider(content: @Composable (SystemUIDialog) -> Unit) {
+        sliderDialog?.dismiss()
+        val dialog =
+            systemUIDialogFactory.createControlCenterDialog(
+                theme = R.style.Theme_SystemUI_ExtExpandedSlider,
+                content = content,
+            )
+        sliderDialog = dialog
+        dialog.setOnDismissListener {
+            if (sliderDialog === dialog) {
+                sliderDialog = null
+                // 按电源键等情况会直接关闭，没有收起动画，也要恢复显示
+                isSliderExpanded = false
             }
-        brightnessDialog = dialog
-        dialog.setOnDismissListener { if (brightnessDialog === dialog) brightnessDialog = null }
+        }
         dialog.show()
     }
 

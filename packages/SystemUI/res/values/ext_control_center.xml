@@ -21,12 +21,12 @@
     <string name="ext_cc_devices_active_multi"><xliff:g id="name" example="AirPods Pro">%1$s</xliff:g> · <xliff:g id="count" example="2">%2$d</xliff:g> connected</string>
     <string name="ext_cc_connected_short">Connected</string>
     <string name="ext_cc_audio_output">Audio output</string>
+    <string name="ext_cc_all_volumes">All volumes</string>
     <string name="ext_cc_other_devices">Other devices</string>
     <string name="ext_cc_wlan">WLAN</string>
     <string name="ext_cc_bluetooth">Bluetooth</string>
     <string name="ext_cc_bluetooth_settings">Bluetooth settings</string>
     <string name="ext_cc_more_settings">More settings</string>
-    <string name="ext_cc_display_settings">Display settings</string>
     <string name="ext_cc_done">Done</string>
     <string name="ext_cc_reset">Reset</string>
     <string name="ext_cc_wifi_off">WLAN is turned off. Turn it on to see nearby networks.</string>
@@ -37,7 +37,6 @@
     <string name="ext_cc_bluetooth_empty">No paired devices</string>
     <string name="ext_cc_pair_new_device">Pair new device</string>
     <string name="ext_cc_auto_brightness">Auto brightness</string>
-    <string name="ext_cc_auto_brightness_summary">Adjust screen brightness based on ambient light</string>
     <string name="ext_cc_edit_tiles">Edit tiles</string>
     <string name="ext_cc_added_tiles">Added (<xliff:g id="count" example="14">%1$d</xliff:g>)</string>
     <string name="ext_cc_available_tiles">Available (tap + to add)</string>
@@ -51,4 +50,9 @@
     <string name="ext_cc_off">Off</string>
     <string name="ext_cc_tile_hidden">Hidden</string>
     <string name="ext_cc_hidden_hint">Greyed out: <xliff:g id="count" example="6">%1$d</xliff:g> unavailable right now and hidden from the panel</string>
+    <!-- 长按滑块展开后的全屏弹窗：动画自己画，背景用控制中心的，不变暗 -->
+    <style name="Theme.SystemUI.ExtExpandedSlider" parent="Theme.SystemUI.BottomSheet">
+        <item name="android:windowAnimationStyle">@null</item>
+        <item name="android:backgroundDimEnabled">false</item>
+    </style>
 </resources>
