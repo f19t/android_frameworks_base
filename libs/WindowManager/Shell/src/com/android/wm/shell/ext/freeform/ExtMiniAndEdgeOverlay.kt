@@ -21,12 +21,13 @@ import android.content.Context
 import android.content.pm.PackageManager
 import android.content.res.Configuration
 import android.graphics.Color
+import android.graphics.Outline
 import android.graphics.PixelFormat
+import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.os.Handler
 import android.os.Looper
 import android.text.TextUtils
-import android.view.GestureDetector
 import android.view.Gravity
 import android.view.HapticFeedbackConstants
 import android.view.MotionEvent
@@ -34,7 +35,9 @@ import android.view.SurfaceControl
 import android.view.VelocityTracker
 import android.view.View
 import android.view.ViewConfiguration
+import android.view.ViewOutlineProvider
 import android.view.WindowManager
+import android.view.animation.PathInterpolator
 import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
@@ -53,8 +56,10 @@ class ExtMiniAndEdgeOverlay(
         fun onMiniMove(state: ExtFreeformTaskState, x: Float, y: Float)
         fun onMiniMoveEnd(state: ExtFreeformTaskState, rawX: Float, rawY: Float, vx: Float, vy: Float)
         fun onMiniSingleTap(state: ExtFreeformTaskState)
-        fun onMiniDoubleTap(state: ExtFreeformTaskState)
-        fun onMiniDismiss(state: ExtFreeformTaskState)
+        /** 长按直接回到全屏。 */
+        fun onMiniLongPress(state: ExtFreeformTaskState)
+        /** 向上甩出屏幕，[vy] 单位是像素每秒。 */
+        fun onMiniDismiss(state: ExtFreeformTaskState, vy: Float)
         fun onEdgeTap(state: ExtFreeformTaskState)
     }
 
@@ -73,9 +78,21 @@ class ExtMiniAndEdgeOverlay(
     private var bubbleView: View? = null
     private var bubbleLp: WindowManager.LayoutParams? = null
 
+    /** 正在最近任务里，贴边标签和气泡先收起。 */
+    private var edgeHidden = false
+    private var lastScreenW = 0
+    private var miniLongPressed = false
+
     private val hideBubbleRunnable = Runnable {
         removeViewSafe(bubbleView)
         bubbleView = null
+    }
+
+    private val miniLongPress = Runnable {
+        val view = miniView ?: return@Runnable
+        miniLongPressed = true
+        view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+        callbacks.onMiniLongPress(state)
     }
 
     private fun runOnMain(action: () -> Unit) {
@@ -98,6 +115,7 @@ class ExtMiniAndEdgeOverlay(
     fun update(@Suppress("UNUSED_PARAMETER") t: SurfaceControl.Transaction, screenWidthPx: Int) {
         runOnMain {
             val wm = windowManager ?: return@runOnMain
+            lastScreenW = screenWidthPx
             when (state.mode) {
                 ExtFreeformMode.MINI -> {
                     if (!state.isTaskVisible) {
@@ -134,40 +152,83 @@ class ExtMiniAndEdgeOverlay(
                     }
                 }
                 ExtFreeformMode.EDGE -> {
-                    removeViewSafe(miniView)
-                    miniView = null
-
-                    val tabW = ExtFreeformConfig.dpPx(context, ExtFreeformConfig.EDGE_TAB_WIDTH_DP)
-                    val tabH = ExtFreeformConfig.dpPx(context, ExtFreeformConfig.EDGE_TAB_HEIGHT_DP)
-                    val tabX =
-                        if (state.edgeSide == ExtEdgeSide.LEFT) 0 else (screenWidthPx - tabW)
-                    val tabY = state.y.toInt().coerceAtLeast(ExtFreeformConfig.dpPx(context, 120f))
-                    val lp =
-                        edgeLp ?: createLp(tabW, tabH, "ExtEdgeTab#${state.taskId}").also {
-                            edgeLp = it
-                        }
-                    lp.width = tabW
-                    lp.height = tabH
-                    lp.x = tabX
-                    lp.y = tabY
-                    val existing = edgeView
-                    if (existing == null) {
-                        val created = buildEdgeTabView()
-                        try {
-                            wm.addView(created, lp)
-                            edgeView = created
-                        } catch (_: Exception) {
-                        }
-                    } else {
-                        try {
-                            wm.updateViewLayout(existing, lp)
-                        } catch (_: Exception) {
-                        }
-                    }
+                    removeMiniView()
+                    if (!edgeHidden) showOrMoveEdgeTab(wm)
                 }
                 else -> hideAllInternal()
             }
         }
+    }
+
+    private fun showOrMoveEdgeTab(wm: WindowManager) {
+        val tabW = ExtFreeformConfig.dpPx(context, ExtFreeformConfig.EDGE_TAB_WIDTH_DP)
+        val tabH = ExtFreeformConfig.dpPx(context, ExtFreeformConfig.EDGE_TAB_HEIGHT_DP)
+        val onLeft = state.edgeSide == ExtEdgeSide.LEFT
+        val tabX = if (onLeft) 0 else lastScreenW - tabW
+        val tabY = state.edgeY.toInt()
+        val existing = edgeView
+        val lp =
+            edgeLp ?: createLp(tabW, tabH, "ExtEdgeTab#${state.taskId}").also { edgeLp = it }
+        // 画面滑出时每帧都会走到这里，位置没变就不用更新窗口
+        if (existing != null && lp.x == tabX && lp.y == tabY) return
+        lp.width = tabW
+        lp.height = tabH
+        lp.x = tabX
+        lp.y = tabY
+        if (existing != null) {
+            try {
+                wm.updateViewLayout(existing, lp)
+            } catch (_: Exception) {
+            }
+            return
+        }
+        val tab = buildEdgeTabView()
+        // 标签从屏幕边滑进来，接上画面滑出去的动作
+        val host = FrameLayout(context).apply { addView(tab, FrameLayout.LayoutParams(tabW, tabH)) }
+        try {
+            wm.addView(host, lp)
+            edgeView = host
+        } catch (_: Exception) {
+            return
+        }
+        tab.translationX = if (onLeft) -tabW.toFloat() else tabW.toFloat()
+        tab.animate()
+            .translationX(0f)
+            .setStartDelay(EDGE_TAB_ENTER_DELAY_MS)
+            .setDuration(EDGE_TAB_ENTER_MS)
+            .setInterpolator(PathInterpolator(0.2f, 0.9f, 0.2f, 1f))
+            .start()
+    }
+
+    /** 进入最近任务时收起贴边标签，离开后再放回来。 */
+    fun setEdgeHidden(hidden: Boolean) {
+        runOnMain {
+            if (edgeHidden == hidden) return@runOnMain
+            edgeHidden = hidden
+            if (state.mode != ExtFreeformMode.EDGE) return@runOnMain
+            if (!hidden) {
+                windowManager?.let { showOrMoveEdgeTab(it) }
+                return@runOnMain
+            }
+            handler.removeCallbacks(hideBubbleRunnable)
+            removeViewSafe(bubbleView)
+            bubbleView = null
+            val tab = edgeView ?: return@runOnMain
+            edgeView = null
+            // 用新的参数对象，淡出时再次显示也互不影响
+            edgeLp = null
+            tab.animate()
+                .alpha(0f)
+                .setDuration(EDGE_TAB_EXIT_MS)
+                .withEndAction { removeViewSafe(tab) }
+                .start()
+        }
+    }
+
+    private fun removeMiniView() {
+        handler.removeCallbacks(miniLongPress)
+        removeViewSafe(miniView)
+        miniView = null
     }
 
     fun showMessageBubble(sender: String?, text: String?, screenWidthPx: Int) {
@@ -176,6 +237,7 @@ class ExtMiniAndEdgeOverlay(
         if (content.isEmpty()) return
         runOnMain {
             val wm = windowManager ?: return@runOnMain
+            if (edgeHidden) return@runOnMain
             removeViewSafe(bubbleView)
             bubbleView = null
 
@@ -209,6 +271,7 @@ class ExtMiniAndEdgeOverlay(
                     addView(TextView(context).apply {
                         this.text = sender
                         textSize = 13f
+                        typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
                         setTextColor(secondaryText)
                         maxLines = 1
                         ellipsize = TextUtils.TruncateAt.END
@@ -234,7 +297,7 @@ class ExtMiniAndEdgeOverlay(
                 } else {
                     screenWidthPx - tabW - gap - maxW
                 }
-            val by = state.y.toInt().coerceAtLeast(ExtFreeformConfig.dpPx(context, 120f))
+            val by = state.edgeY.toInt()
             val lp =
                 createLp(maxW, bubbleH, "ExtEdgeBubble#${state.taskId}").apply {
                     x = bx
@@ -253,8 +316,7 @@ class ExtMiniAndEdgeOverlay(
 
     private fun hideAllInternal() {
         handler.removeCallbacks(hideBubbleRunnable)
-        removeViewSafe(miniView)
-        miniView = null
+        removeMiniView()
         removeViewSafe(edgeView)
         edgeView = null
         removeViewSafe(bubbleView)
@@ -284,22 +346,6 @@ class ExtMiniAndEdgeOverlay(
     @SuppressLint("ClickableViewAccessibility")
     private fun buildMiniTouchView(): View {
         val view = View(context).apply { setBackgroundColor(Color.TRANSPARENT) }
-        val gestureDetector = GestureDetector(
-            context,
-            object : GestureDetector.SimpleOnGestureListener() {
-                override fun onSingleTapConfirmed(e: MotionEvent): Boolean {
-                    view.performHapticFeedback(HapticFeedbackConstants.CONTEXT_CLICK)
-                    callbacks.onMiniSingleTap(state)
-                    return true
-                }
-
-                override fun onDoubleTap(e: MotionEvent): Boolean {
-                    view.performHapticFeedback(HapticFeedbackConstants.CONTEXT_CLICK)
-                    callbacks.onMiniDoubleTap(state)
-                    return true
-                }
-            },
-        )
         var downRawX = 0f
         var downRawY = 0f
         var startX = 0f
@@ -307,7 +353,6 @@ class ExtMiniAndEdgeOverlay(
         var dragging = false
         var tracker: VelocityTracker? = null
         view.setOnTouchListener { _, event ->
-            gestureDetector.onTouchEvent(event)
             when (event.actionMasked) {
                 MotionEvent.ACTION_DOWN -> {
                     downRawX = event.rawX
@@ -315,6 +360,12 @@ class ExtMiniAndEdgeOverlay(
                     startX = state.x
                     startY = state.y
                     dragging = false
+                    miniLongPressed = false
+                    handler.removeCallbacks(miniLongPress)
+                    handler.postDelayed(
+                        miniLongPress,
+                        ViewConfiguration.getLongPressTimeout().toLong(),
+                    )
                     tracker?.recycle()
                     tracker = VelocityTracker.obtain().also { it.addMovement(event) }
                     true
@@ -323,8 +374,12 @@ class ExtMiniAndEdgeOverlay(
                     tracker?.addMovement(event)
                     val dx = event.rawX - downRawX
                     val dy = event.rawY - downRawY
-                    if (!dragging && (abs(dx) > touchSlop || abs(dy) > touchSlop)) {
+                    if (!dragging &&
+                        !miniLongPressed &&
+                        (abs(dx) > touchSlop || abs(dy) > touchSlop)
+                    ) {
                         dragging = true
+                        handler.removeCallbacks(miniLongPress)
                     }
                     if (dragging) {
                         callbacks.onMiniMove(state, startX + dx, startY + dy)
@@ -332,18 +387,29 @@ class ExtMiniAndEdgeOverlay(
                     true
                 }
                 MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                    handler.removeCallbacks(miniLongPress)
+                    val canceled = event.actionMasked == MotionEvent.ACTION_CANCEL
                     tracker?.addMovement(event)
                     tracker?.computeCurrentVelocity(1000)
                     val vx = tracker?.xVelocity ?: 0f
                     val vy = tracker?.yVelocity ?: 0f
                     tracker?.recycle()
                     tracker = null
-                    if (dragging) {
+                    if (!dragging) {
+                        // 松手就恢复，不等双击
+                        if (!canceled && !miniLongPressed) {
+                            view.performHapticFeedback(HapticFeedbackConstants.CONTEXT_CLICK)
+                            callbacks.onMiniSingleTap(state)
+                        }
+                    } else if (canceled) {
+                        // 被系统打断时只停到角落，不贴边也不甩出去
+                        callbacks.onMiniMoveEnd(state, startX + state.visualWidth / 2f, startY, 0f, 0f)
+                    } else {
                         val density = context.resources.displayMetrics.density
                         if (event.rawY - downRawY < -ExtFreeformConfig.dp(context, 72f) ||
                             vy / density < -ExtFreeformConfig.FLING_THRESHOLD_DP_PER_SEC
                         ) {
-                            callbacks.onMiniDismiss(state)
+                            callbacks.onMiniDismiss(state, vy)
                         } else {
                             callbacks.onMiniMoveEnd(state, event.rawX, event.rawY, vx, vy)
                         }
@@ -359,10 +425,6 @@ class ExtMiniAndEdgeOverlay(
     private fun buildEdgeTabView(): View {
         val radius = ExtFreeformConfig.dp(context, ExtFreeformConfig.MINI_CORNER_RADIUS_DP)
         val stroke = ExtFreeformConfig.dpPx(context, ExtFreeformConfig.STROKE_WIDTH_DP).coerceAtLeast(1)
-        val sheetBg =
-            if (isDark) ExtFreeformConfig.COLOR_SHEET_DARK else ExtFreeformConfig.COLOR_SHEET_LIGHT
-        val outline =
-            if (isDark) ExtFreeformConfig.COLOR_OUTLINE_DARK else ExtFreeformConfig.COLOR_OUTLINE_LIGHT
         val radii = if (state.edgeSide == ExtEdgeSide.LEFT) {
             floatArrayOf(0f, 0f, radius, radius, radius, radius, 0f, 0f)
         } else {
@@ -370,9 +432,9 @@ class ExtMiniAndEdgeOverlay(
         }
         val root = FrameLayout(context).apply {
             background = GradientDrawable().apply {
-                setColor(sheetBg)
+                setColor(ExtFreeformConfig.COLOR_EDGE_TAB)
                 cornerRadii = radii
-                setStroke(stroke, outline)
+                setStroke(stroke, ExtFreeformConfig.COLOR_OUTLINE_DARK)
             }
             setOnClickListener {
                 performHapticFeedback(HapticFeedbackConstants.CONTEXT_CLICK)
@@ -382,6 +444,17 @@ class ExtMiniAndEdgeOverlay(
         val iconSize = ExtFreeformConfig.dpPx(context, ExtFreeformConfig.EDGE_TAB_ICON_DP)
         val iconView = ImageView(context).apply {
             scaleType = ImageView.ScaleType.CENTER_CROP
+            outlineProvider = object : ViewOutlineProvider() {
+                override fun getOutline(view: View, outline: Outline) {
+                    outline.setRoundRect(
+                        0,
+                        0,
+                        view.width,
+                        view.height,
+                        ExtFreeformConfig.dp(context, ExtFreeformConfig.EDGE_TAB_ICON_RADIUS_DP),
+                    )
+                }
+            }
             clipToOutline = true
             state.packageName?.let { pkg ->
                 try {
@@ -393,5 +466,11 @@ class ExtMiniAndEdgeOverlay(
         }
         root.addView(iconView, FrameLayout.LayoutParams(iconSize, iconSize, Gravity.CENTER))
         return root
+    }
+
+    private companion object {
+        const val EDGE_TAB_ENTER_DELAY_MS = 90L
+        const val EDGE_TAB_ENTER_MS = 240L
+        const val EDGE_TAB_EXIT_MS = 120L
     }
 }

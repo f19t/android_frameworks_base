@@ -58,6 +58,11 @@ data class ExtFreeformTaskState(
     var savedNormalY: Float = 0f,
     var savedNormalScale: Float = 0.66f,
     var edgeSide: ExtEdgeSide = ExtEdgeSide.RIGHT,
+    /** 贴边标签左上角的纵坐标，同侧有多个时错开。 */
+    var edgeY: Float = 0f,
+    var dockedAtMs: Long = 0L,
+    /** 迷你小窗停在哪一侧，以及在这一侧从上往下排第几个。 */
+    var miniSide: ExtEdgeSide = ExtEdgeSide.RIGHT,
     var miniSlot: Int = 0,
     var enteredMiniAtMs: Long = 0L,
     /** IME 避让前记录的 y 与逻辑高度，键盘收起后原样恢复。 */
@@ -67,6 +72,8 @@ data class ExtFreeformTaskState(
     var lastTombstoneState: Int = -1,
     /** 任务内容当前是否显示。不显示时边框和触摸层也要收起，否则会留下空壳。 */
     var isTaskVisible: Boolean = true,
+    /** 正在滑出屏幕。这时状态已经是贴边或关闭，但画面要等动画结束才隐藏。 */
+    var exitAnimating: Boolean = false,
 ) {
     val taskId: Int
         get() = taskInfo.taskId

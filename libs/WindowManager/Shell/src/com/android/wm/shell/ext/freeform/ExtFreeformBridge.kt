@@ -30,6 +30,9 @@ object ExtFreeformBridge {
         fun enterMiniFromGesture(taskId: Int, startRect: RectF?)
         fun notifyPosted(packageName: String, title: String?, text: String?)
         fun isEnabled(): Boolean
+
+        /** 任务现在是小窗、迷你小窗或贴边。只在 Shell 主线程调用。 */
+        fun isSmallWindowTask(taskId: Int): Boolean
     }
 
     @Volatile
@@ -40,6 +43,10 @@ object ExtFreeformBridge {
     }
 
     fun isEnabled(): Boolean = host?.isEnabled() == true
+
+    /** 小窗已经浮在屏幕上，最近任务里不再重复显示它的卡片。 */
+    @JvmStatic
+    fun isSmallWindowTask(taskId: Int): Boolean = host?.isSmallWindowTask(taskId) == true
 
     fun openPackageInFreeform(packageName: String) {
         host?.openPackageInFreeform(packageName)

@@ -289,6 +289,7 @@ public abstract class WMShellModule {
     static ExtFreeformController provideExtFreeformController(
             Context context,
             ShellInit shellInit,
+            ShellController shellController,
             ShellTaskOrganizer taskOrganizer,
             DisplayController displayController,
             DisplayImeController displayImeController,
@@ -300,6 +301,7 @@ public abstract class WMShellModule {
         return new ExtFreeformController(
                 context,
                 shellInit,
+                shellController,
                 taskOrganizer,
                 displayController,
                 displayImeController,

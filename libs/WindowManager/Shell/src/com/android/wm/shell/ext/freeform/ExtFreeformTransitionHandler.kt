@@ -37,7 +37,20 @@ class ExtFreeformTransitionHandler(
     override fun handleRequest(
         transition: IBinder,
         request: TransitionRequestInfo,
-    ): WindowContainerTransaction? = null
+    ): WindowContainerTransaction? {
+        if (!ExtFreeformConfig.isEnabled()) return null
+        if (request.type != WindowManager.TRANSIT_OPEN &&
+            request.type != WindowManager.TRANSIT_TO_FRONT
+        ) {
+            return null
+        }
+        // 点桌面图标或通知会带着远程动画，应用自己打开页面时没有，据此只响应用户主动打开
+        if (request.remoteTransition == null) return null
+        val taskId = request.triggerTask?.taskId ?: return null
+        if (!controller.restoreIfDocked(taskId)) return null
+        // 由这里接管，桌面的打开动画会把小窗画面放大到全屏
+        return WindowContainerTransaction()
+    }
 
     override fun startAnimation(
         transition: IBinder,

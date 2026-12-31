@@ -540,6 +540,11 @@ public class RecentTasksController implements TaskStackListenerCallback,
             // Don't add the fullscreen wallpaper task as an entry in grouped tasks
             return true;
         }
+        if (com.android.wm.shell.ext.freeform.ExtFreeformBridge.isSmallWindowTask(
+                taskInfo.taskId)) {
+            // 小窗已经浮在屏幕上，不再重复显示卡片
+            return true;
+        }
         return false;
     }
 

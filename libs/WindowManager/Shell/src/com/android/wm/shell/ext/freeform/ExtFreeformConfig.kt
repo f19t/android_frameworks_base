@@ -36,7 +36,6 @@ object ExtFreeformConfig {
     // 数量上限（已拍板）
     const val MAX_NORMAL_WINDOWS = 1
     const val MAX_MINI_WINDOWS = 2
-    const val MAX_EDGE_PER_SIDE = 1
 
     // 竖屏/横屏等比缩放尺寸（dp）
     const val DEFAULT_PORTRAIT_WIDTH_DP = 260f
@@ -82,6 +81,9 @@ object ExtFreeformConfig {
     const val EDGE_TAB_HEIGHT_DP = 56f
     const val EDGE_TAB_ICON_DP = 28f
     const val EDGE_TAB_ICON_RADIUS_DP = 9f
+    const val EDGE_TAB_GAP_DP = 8f
+    /** 标签离屏幕上下两端至少这么远，避开状态栏和手势条。 */
+    const val EDGE_TAB_SAFE_MARGIN_DP = 120f
     const val EDGE_HOT_ZONE_DP = 24f
     const val EDGE_BUBBLE_MAX_WIDTH_DP = 230f
     const val EDGE_BUBBLE_GAP_DP = 8f
@@ -111,6 +113,11 @@ object ExtFreeformConfig {
     const val COLOR_DANGER_DARK = 0xFFFF5E57.toInt()
     const val COLOR_OUTLINE_LIGHT = 0x1415171B
     const val COLOR_OUTLINE_DARK = 0x29FFFFFF
+    /** 半透明卡片的深色值。贴边标签不分浅深色都用它，免得被看成卡片的名称。 */
+    const val COLOR_EDGE_TAB = 0xCC2C3038.toInt()
+    /** 按压底色，取“半透明卡片里的按钮”。 */
+    const val COLOR_PRESSED_LIGHT = 0x1415171B
+    const val COLOR_PRESSED_DARK = 0x1AFFFFFF
     const val COLOR_HANDLE_LIGHT = 0x6115171B
     const val COLOR_HANDLE_DARK = 0x80FFFFFF.toInt()
 

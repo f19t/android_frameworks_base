@@ -21,14 +21,18 @@ import android.content.Context
 import android.content.res.ColorStateList
 import android.content.res.Configuration
 import android.graphics.Canvas
+import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.PixelFormat
 import android.graphics.RectF
+import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.LayerDrawable
+import android.graphics.drawable.StateListDrawable
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
+import android.util.TypedValue
 import android.view.Gravity
 import android.view.HapticFeedbackConstants
 import android.view.MotionEvent
@@ -38,6 +42,8 @@ import android.view.View
 import android.view.ViewConfiguration
 import android.view.ViewOutlineProvider
 import android.view.WindowManager
+import android.view.animation.DecelerateInterpolator
+import android.view.animation.OvershootInterpolator
 import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
@@ -48,7 +54,7 @@ import kotlin.math.abs
 /**
  * 物理 1:1 尺寸的小窗外框装饰层（使用 WindowManager 顶层浮层承载，确保父层级正确显示与触摸命中）：
  * - 顶区 24dp（居中 44×4 横条）：拖动、上方两角进迷你、左右边贴边、点按弹 4 项操作条（全屏/分屏/迷你/关闭）
- * - 底区 22dp（居中 72×4 横条）：下滑全屏、上滑关闭
+ * - 底区 22dp（居中 72×4 横条）：下滑全屏、上滑退到后台
  * - 左下/右下 40×40dp 弧线缩放热区：75%–130% 等比缩放
  */
 class ExtFreeformDecoration(
@@ -87,6 +93,13 @@ class ExtFreeformDecoration(
     private var actionBarLp: WindowManager.LayoutParams? = null
     private var actionBarVisible = false
     private var outsideHiddenAt = 0L
+
+    /** 上下两条的底色和横条、弧线，深浅色或应用背景变化时直接换色，不重建窗口。只在主线程访问。 */
+    private val barShapes = ArrayList<GradientDrawable>()
+    private val pillShapes = ArrayList<GradientDrawable>()
+    private val cornerArcs = ArrayList<Pair<View, Paint>>()
+    private var appliedBackground = 0
+    private var appliedDark: Boolean? = null
 
     private fun runOnMain(action: () -> Unit) {
         if (Looper.myLooper() == Looper.getMainLooper()) {
@@ -158,9 +171,39 @@ class ExtFreeformDecoration(
                 }
             }
 
+            applyColors()
             if (actionBarVisible) {
                 updateActionBarPosition(wm)
             }
+        }
+    }
+
+    /** 系统深浅色切换。应用自己的背景色稍后随任务信息更新，到时会再换一次。 */
+    fun onThemeChanged() {
+        runOnMain {
+            // 操作条停留时间很短，收起即可，下次打开就是新配色
+            hideActionBarInternal()
+            applyColors()
+        }
+    }
+
+    private fun applyColors() {
+        if (topBarView == null && bottomBarView == null) return
+        val background = resolveAppBackground()
+        val dark = isDark
+        if (background == appliedBackground && dark == appliedDark) return
+        appliedBackground = background
+        appliedDark = dark
+        val stroke = strokePx()
+        barShapes.forEach {
+            it.setColor(background)
+            it.setStroke(stroke, outlineColor())
+        }
+        val handle = handleColor(background)
+        pillShapes.forEach { it.setColor(handle) }
+        cornerArcs.forEach { (view, paint) ->
+            paint.color = handle
+            view.invalidate()
         }
     }
 
@@ -173,6 +216,10 @@ class ExtFreeformDecoration(
         topBarView = null
         removeViewSafe(bottomBarView)
         bottomBarView = null
+        barShapes.clear()
+        pillShapes.clear()
+        cornerArcs.clear()
+        appliedDark = null
         hideActionBarInternal()
     }
 
@@ -210,8 +257,13 @@ class ExtFreeformDecoration(
         return if (isDark) ExtFreeformConfig.COLOR_SHEET_DARK else ExtFreeformConfig.COLOR_SHEET_LIGHT
     }
 
-    private fun handleColor(): Int =
-        if (isDark) ExtFreeformConfig.COLOR_HANDLE_DARK else ExtFreeformConfig.COLOR_HANDLE_LIGHT
+    /** 横条画在应用背景上，按背景的明暗取色，应用与系统深浅色不同时也看得清。 */
+    private fun handleColor(background: Int): Int =
+        if (Color.luminance(background) < 0.5f) ExtFreeformConfig.COLOR_HANDLE_DARK
+        else ExtFreeformConfig.COLOR_HANDLE_LIGHT
+
+    private fun strokePx(): Int =
+        ExtFreeformConfig.dpPx(context, ExtFreeformConfig.STROKE_WIDTH_DP).coerceAtLeast(1)
 
     private fun outlineColor(): Int =
         if (isDark) ExtFreeformConfig.COLOR_OUTLINE_DARK else ExtFreeformConfig.COLOR_OUTLINE_LIGHT
@@ -219,12 +271,12 @@ class ExtFreeformDecoration(
     @SuppressLint("ClickableViewAccessibility")
     private fun buildTopBarView(): View {
         val radius = ExtFreeformConfig.dp(context, ExtFreeformConfig.WINDOW_CORNER_RADIUS_DP)
-        val stroke = ExtFreeformConfig.dpPx(context, ExtFreeformConfig.STROKE_WIDTH_DP).coerceAtLeast(1)
+        val stroke = strokePx()
+        // 颜色统一由 applyColors 填
         val shape = GradientDrawable().apply {
-            setColor(resolveAppBackground())
             cornerRadii = floatArrayOf(radius, radius, radius, radius, 0f, 0f, 0f, 0f)
-            setStroke(stroke, outlineColor())
         }
+        barShapes.add(shape)
         val root = FrameLayout(context).apply {
             background = LayerDrawable(arrayOf(shape)).apply {
                 setLayerInset(0, 0, 0, 0, -stroke)
@@ -232,8 +284,8 @@ class ExtFreeformDecoration(
         }
         val pill = View(context).apply {
             background = GradientDrawable().apply {
-                setColor(handleColor())
                 cornerRadius = ExtFreeformConfig.dp(context, ExtFreeformConfig.TOP_PILL_HEIGHT_DP) / 2f
+                pillShapes.add(this)
             }
         }
         val pillW = ExtFreeformConfig.dpPx(context, ExtFreeformConfig.TOP_PILL_WIDTH_DP)
@@ -300,14 +352,13 @@ class ExtFreeformDecoration(
             ExtFreeformConfig.dpPx(context, ExtFreeformConfig.BOTTOM_HANDLE_AREA_HEIGHT_DP)
         val cornerSize = ExtFreeformConfig.dpPx(context, ExtFreeformConfig.CORNER_TOUCH_SIZE_DP)
         val radius = ExtFreeformConfig.dp(context, ExtFreeformConfig.WINDOW_CORNER_RADIUS_DP)
-        val stroke = ExtFreeformConfig.dpPx(context, ExtFreeformConfig.STROKE_WIDTH_DP).coerceAtLeast(1)
+        val stroke = strokePx()
 
         val container = FrameLayout(context)
         val barShape = GradientDrawable().apply {
-            setColor(resolveAppBackground())
             cornerRadii = floatArrayOf(0f, 0f, 0f, 0f, radius, radius, radius, radius)
-            setStroke(stroke, outlineColor())
         }
+        barShapes.add(barShape)
         val bar = FrameLayout(context).apply {
             background = LayerDrawable(arrayOf(barShape)).apply {
                 setLayerInset(0, 0, -stroke, 0, 0)
@@ -317,8 +368,8 @@ class ExtFreeformDecoration(
         val pillH = ExtFreeformConfig.dpPx(context, ExtFreeformConfig.BOTTOM_PILL_HEIGHT_DP)
         val pill = View(context).apply {
             background = GradientDrawable().apply {
-                setColor(handleColor())
                 cornerRadius = pillH / 2f
+                pillShapes.add(this)
             }
         }
         bar.addView(pill, FrameLayout.LayoutParams(pillW, pillH, Gravity.CENTER))
@@ -391,7 +442,6 @@ class ExtFreeformDecoration(
             style = Paint.Style.STROKE
             strokeWidth = ExtFreeformConfig.dp(context, 2.5f)
             strokeCap = Paint.Cap.ROUND
-            color = handleColor()
         }
         val view = object : View(context) {
             override fun onDraw(canvas: Canvas) {
@@ -408,6 +458,7 @@ class ExtFreeformDecoration(
                 canvas.drawArc(rect, if (isLeft) 110f else 20f, 50f, false, arcPaint)
             }
         }
+        cornerArcs.add(view to arcPaint)
         var lastRawX = 0f
         view.setOnTouchListener { _, event ->
             when (event.actionMasked) {
@@ -536,6 +587,44 @@ class ExtFreeformDecoration(
         return centered.coerceIn(0, (screenW - barWidth).coerceAtLeast(0))
     }
 
+    /** 按下缩小到 96% 并变色，松开带一点回弹。底色的圆角与操作条的圆角同心。 */
+    @SuppressLint("ClickableViewAccessibility")
+    private fun addPressFeedback(item: View) {
+        val pressedColor =
+            if (isDark) ExtFreeformConfig.COLOR_PRESSED_DARK else ExtFreeformConfig.COLOR_PRESSED_LIGHT
+        item.background = StateListDrawable().apply {
+            setExitFadeDuration(PRESS_RELEASE_MS.toInt())
+            addState(
+                intArrayOf(android.R.attr.state_pressed),
+                GradientDrawable().apply {
+                    setColor(pressedColor)
+                    cornerRadius = ExtFreeformConfig.dp(context, ACTION_ITEM_RADIUS_DP)
+                },
+            )
+            addState(intArrayOf(), GradientDrawable().apply { setColor(Color.TRANSPARENT) })
+        }
+        // 只看不拦，点击仍由 OnClickListener 处理
+        item.setOnTouchListener { view, event ->
+            when (event.actionMasked) {
+                MotionEvent.ACTION_DOWN ->
+                    view.animate()
+                        .scaleX(PRESSED_SCALE)
+                        .scaleY(PRESSED_SCALE)
+                        .setInterpolator(DecelerateInterpolator())
+                        .setDuration(PRESS_DOWN_MS)
+                        .start()
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL ->
+                    view.animate()
+                        .scaleX(1f)
+                        .scaleY(1f)
+                        .setInterpolator(OvershootInterpolator())
+                        .setDuration(PRESS_RELEASE_MS)
+                        .start()
+            }
+            false
+        }
+    }
+
     private fun buildActionBarView(): View {
         val sheetBg =
             if (isDark) ExtFreeformConfig.COLOR_SHEET_DARK else ExtFreeformConfig.COLOR_SHEET_LIGHT
@@ -592,6 +681,7 @@ class ExtFreeformDecoration(
                     action()
                 }
             }
+            addPressFeedback(item)
             val iv = ImageView(context).apply {
                 setImageResource(iconRes)
                 imageTintList = ColorStateList.valueOf(color)
@@ -600,6 +690,8 @@ class ExtFreeformDecoration(
             val tv = TextView(context).apply {
                 text = label
                 textSize = 12f
+                setLineHeight(TypedValue.COMPLEX_UNIT_SP, 17f)
+                typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
                 setTextColor(color)
                 gravity = Gravity.CENTER
             }
@@ -633,5 +725,9 @@ class ExtFreeformDecoration(
         const val ACTION_BAR_EXIT_MS = 120L
         const val ACTION_BAR_TIMEOUT_MS = 3_000L
         const val OUTSIDE_TOGGLE_GUARD_MS = 500L
+        const val ACTION_ITEM_RADIUS_DP = 16f
+        const val PRESSED_SCALE = 0.96f
+        const val PRESS_DOWN_MS = 100L
+        const val PRESS_RELEASE_MS = 200L
     }
 }

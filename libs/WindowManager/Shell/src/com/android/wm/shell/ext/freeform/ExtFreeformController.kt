@@ -45,6 +45,9 @@ import com.android.wm.shell.shared.split.SplitScreenConstants.SNAP_TO_2_50_50
 import com.android.wm.shell.shared.split.SplitScreenConstants.SPLIT_POSITION_BOTTOM_OR_RIGHT
 import com.android.wm.shell.shared.split.SplitScreenConstants.SPLIT_POSITION_TOP_OR_LEFT
 import com.android.wm.shell.splitscreen.SplitScreenController
+import com.android.wm.shell.sysui.ConfigurationChangeListener
+import com.android.wm.shell.sysui.OverviewVisibilityChangeListener
+import com.android.wm.shell.sysui.ShellController
 import com.android.wm.shell.sysui.ShellInit
 import com.android.wm.shell.transition.Transitions
 import java.util.Optional
@@ -64,6 +67,7 @@ import kotlin.math.abs
 class ExtFreeformController(
     private val context: Context,
     shellInit: ShellInit,
+    private val shellController: ShellController,
     private val shellTaskOrganizer: ShellTaskOrganizer,
     private val displayController: DisplayController,
     private val displayImeController: DisplayImeController,
@@ -81,10 +85,14 @@ class ExtFreeformController(
     private val decorations = SparseArray<ExtFreeformDecoration>()
     private val overlays = SparseArray<ExtMiniAndEdgeOverlay>()
     private val springs = SparseArray<ExtFreeformSpring>()
+    /** 动画停下后要做的事。换了目标或取消动画时作废。 */
+    private val settleActions = SparseArray<() -> Unit>()
     private val transitionHandler = ExtFreeformTransitionHandler(this)
 
     private var pendingMiniStartRect: RectF? = null
     private var pendingMiniTaskId: Int = -1
+    /** 已经发起、还没有出现的小窗，先从最近任务里去掉。 */
+    private var openingTaskId: Int = -1
 
     init {
         ExtFreeformConfig.refreshNow(context)
@@ -100,7 +108,32 @@ class ExtFreeformController(
         }
         transitions.addHandler(transitionHandler)
         displayImeController.addPositionProcessor(this)
+        listenToShell()
         ExtFreeformBridge.attach(this)
+    }
+
+    @Suppress("DEPRECATION")
+    private fun listenToShell() {
+        shellController.addConfigurationChangeListener(
+            object : ConfigurationChangeListener {
+                override fun onThemeChanged() {
+                    for (i in 0 until decorations.size()) decorations.valueAt(i).onThemeChanged()
+                }
+            },
+        )
+        // 最近任务里全是卡片，贴边标签压在上面会被看成卡片的名称
+        shellController.addOverviewVisibilityChangeListener(
+            object : OverviewVisibilityChangeListener {
+                override fun onOverviewShown(displayId: Int) = setEdgeTabsHidden(displayId, true)
+
+                override fun onOverviewHidden(displayId: Int) = setEdgeTabsHidden(displayId, false)
+            },
+        )
+    }
+
+    private fun setEdgeTabsHidden(displayId: Int, hidden: Boolean) {
+        if (displayId != Display.DEFAULT_DISPLAY) return
+        for (i in 0 until overlays.size()) overlays.valueAt(i).setEdgeHidden(hidden)
     }
 
     fun setSplitScreenController(controller: SplitScreenController) {
@@ -110,6 +143,20 @@ class ExtFreeformController(
     fun hasTask(taskId: Int): Boolean = tasks.contains(taskId)
 
     fun getTaskState(taskId: Int): ExtFreeformTaskState? = tasks[taskId]
+
+    /**
+     * 贴边或迷你时，用户又从桌面图标或通知打开了这个应用：恢复成小窗。
+     * 贴边的画面是隐藏的，不处理的话点了没有任何反应。
+     *
+     * @return 任务确实处于贴边或迷你
+     */
+    fun restoreIfDocked(taskId: Int): Boolean {
+        val mode = tasks[taskId]?.mode ?: return false
+        if (mode != ExtFreeformMode.EDGE && mode != ExtFreeformMode.MINI) return false
+        // 正在处理系统的打开请求，等它发起后再改窗口
+        mainExecutor.execute { tasks[taskId]?.let { restoreToNormal(it) } }
+        return true
+    }
 
     // ==================== 层级 ====================
 
@@ -144,6 +191,7 @@ class ExtFreeformController(
         startT: SurfaceControl.Transaction,
         finishT: SurfaceControl.Transaction,
     ) {
+        if (taskInfo.taskId == openingTaskId) openingTaskId = -1
         val existing = tasks[taskInfo.taskId]
         if (existing != null) {
             existing.taskInfo = taskInfo
@@ -211,7 +259,7 @@ class ExtFreeformController(
     fun onTaskVanished(taskId: Int) {
         val state = tasks[taskId] ?: return
         tasks.remove(taskId)
-        springs[taskId]?.cancel()
+        cancelSpring(taskId)
         springs.remove(taskId)
         decorations[taskId]?.release()
         decorations.remove(taskId)
@@ -228,7 +276,10 @@ class ExtFreeformController(
             ids.add(tasks.keyAt(i))
         }
         ids.forEach { id ->
-            tasks[id]?.let { requestFullscreen(it) }
+            tasks[id]?.let {
+                // 贴边的应用画面是隐藏的，直接退到后台；其余的恢复全屏
+                if (it.mode == ExtFreeformMode.EDGE) sendToBackground(it) else requestFullscreen(it)
+            }
             onTaskVanished(id)
         }
     }
@@ -238,20 +289,20 @@ class ExtFreeformController(
             decorations.put(state.taskId, ExtFreeformDecoration(context, state, this))
         }
         if (overlays[state.taskId] == null) {
-            overlays.put(state.taskId, ExtMiniAndEdgeOverlay(context, state, this))
+            val overlay = ExtMiniAndEdgeOverlay(context, state, this)
+            overlay.setEdgeHidden(shellController.isOverviewVisible(Display.DEFAULT_DISPLAY))
+            overlays.put(state.taskId, overlay)
         }
     }
 
     // ==================== 规则 1：单活跃普通小窗挤占流转 ====================
 
     private fun demoteExistingNormalWindow(excludingTaskId: Int) {
-        for (i in 0 until tasks.size()) {
-            val other = tasks.valueAt(i)
-            if (other.taskId == excludingTaskId) continue
-            if (other.mode == ExtFreeformMode.FREEFORM) {
-                transitionToMini(other)
-            }
-        }
+        // 收起时可能会把更早的应用退到后台，先取出来再处理
+        (0 until tasks.size())
+            .map { tasks.valueAt(it) }
+            .filter { it.taskId != excludingTaskId && it.mode == ExtFreeformMode.FREEFORM }
+            .forEach { transitionToMini(it) }
     }
 
     private fun activeMiniTasks(excludingTaskId: Int): List<ExtFreeformTaskState> {
@@ -266,15 +317,23 @@ class ExtFreeformController(
     }
 
     private fun compactMiniSlots() {
-        val minis = activeMiniTasks(-1).sortedBy { it.miniSlot }
         val (screenW, _) = displaySize()
-        minis.forEachIndexed { idx, s ->
-            if (s.miniSlot != idx) {
-                s.miniSlot = idx
-                val target = computeMiniTarget(s, screenW, idx)
-                animateStateTo(s, target.first, target.second, target.third, isOpen = false)
+        for (side in ExtEdgeSide.entries) {
+            val minis = activeMiniTasks(-1).filter { it.miniSide == side }.sortedBy { it.miniSlot }
+            minis.forEachIndexed { idx, s ->
+                if (s.miniSlot != idx) {
+                    s.miniSlot = idx
+                    val target = computeMiniTarget(s, screenW, idx)
+                    animateStateTo(s, target.first, target.second, target.third, isOpen = false)
+                }
             }
         }
+    }
+
+    /** 同一侧已经有一个迷你小窗时排在它下面。 */
+    private fun freeMiniSlot(state: ExtFreeformTaskState, side: ExtEdgeSide): Int {
+        val sameSide = activeMiniTasks(state.taskId).filter { it.miniSide == side }
+        return if (sameSide.any { it.miniSlot == 0 }) 1 else 0
     }
 
     // ==================== 规则 2：横屏自适应等比缩放 ====================
@@ -454,12 +513,14 @@ class ExtFreeformController(
     ) {
         if (!leash.isValid) return
         val (screenW, _) = displaySize()
-        if (state.mode == ExtFreeformMode.EDGE || state.mode == ExtFreeformMode.CLOSED) {
+        if (!state.exitAnimating &&
+            (state.mode == ExtFreeformMode.EDGE || state.mode == ExtFreeformMode.CLOSED)
+        ) {
             t.hide(leash)
         } else {
             val k = state.drawScale.coerceIn(0.15f, 1.5f)
             val radiusPx =
-                if (state.mode == ExtFreeformMode.MINI) {
+                if (state.mode != ExtFreeformMode.FREEFORM) {
                     ExtFreeformConfig.dp(context, ExtFreeformConfig.MINI_CORNER_RADIUS_DP) / k
                 } else {
                     0f
@@ -501,11 +562,13 @@ class ExtFreeformController(
         val existing = activeMiniTasks(state.taskId)
         if (existing.size >= ExtFreeformConfig.MAX_MINI_WINDOWS) {
             val oldest = existing.first()
-            transitionToEdge(oldest, preferredSide ?: oldest.edgeSide)
+            transitionToEdge(oldest, oldest.miniSide)
         }
         val (screenW, _) = displaySize()
-        val slot = if (activeMiniTasks(state.taskId).any { it.miniSlot == 0 }) 1 else 0
+        if (preferredSide != null) state.miniSide = preferredSide
+        val slot = freeMiniSlot(state, state.miniSide)
         state.mode = ExtFreeformMode.MINI
+        state.exitAnimating = false
         state.miniSlot = slot
         state.enteredMiniAtMs = SystemClock.uptimeMillis()
         pinOnTop(state, interactive = false)
@@ -515,52 +578,114 @@ class ExtFreeformController(
         animateStateTo(state, target.first, target.second, target.third, isOpen = false)
     }
 
+    private fun miniScale(state: ExtFreeformTaskState): Float {
+        val miniW = ExtFreeformConfig.dp(context, ExtFreeformConfig.MINI_WIDTH_DP)
+        return (miniW / state.logicalBounds.width().coerceAtLeast(1)).coerceIn(0.18f, 0.5f)
+    }
+
     private fun computeMiniTarget(
         state: ExtFreeformTaskState,
         screenW: Int,
         slot: Int,
     ): Triple<Float, Float, Float> {
         val miniW = ExtFreeformConfig.dp(context, ExtFreeformConfig.MINI_WIDTH_DP)
-        val miniScale = (miniW / state.logicalBounds.width().coerceAtLeast(1)).coerceIn(0.18f, 0.5f)
+        val miniScale = miniScale(state)
         val miniH = state.logicalBounds.height() * miniScale
         val edge = ExtFreeformConfig.dp(context, ExtFreeformConfig.MINI_EDGE_MARGIN_DP)
         val top = ExtFreeformConfig.dp(context, ExtFreeformConfig.MINI_TOP_MARGIN_DP)
         val gap = ExtFreeformConfig.dp(context, ExtFreeformConfig.MINI_VERTICAL_GAP_DP)
-        val targetX = (screenW - miniW - edge).coerceAtLeast(edge)
+        val targetX =
+            if (state.miniSide == ExtEdgeSide.LEFT) edge
+            else (screenW - miniW - edge).coerceAtLeast(edge)
         val targetY = top + slot * (miniH + gap)
         return Triple(targetX, targetY, miniScale)
     }
 
-    private fun transitionToEdge(state: ExtFreeformTaskState, side: ExtEdgeSide) {
+    /**
+     * 贴到屏幕边：画面缩小着滑出屏幕，原处留下应用图标。
+     *
+     * @param anchorY 希望标签的中心停在哪里，松手时用手指的位置。
+     */
+    private fun transitionToEdge(
+        state: ExtFreeformTaskState,
+        side: ExtEdgeSide,
+        anchorY: Float = state.y + state.visualHeight / 2f,
+    ) {
         if (state.mode == ExtFreeformMode.FREEFORM) {
             state.rememberNormalGeometry()
         }
         clearImeAdjustment(state)
-        // 同侧替换：若已有同侧贴边任务，将其收回关闭
-        for (i in 0 until tasks.size()) {
-            val other = tasks.valueAt(i)
-            if (other.taskId != state.taskId &&
-                other.mode == ExtFreeformMode.EDGE &&
-                other.edgeSide == side
-            ) {
-                requestClose(other)
-                break
-            }
-        }
-        springs[state.taskId]?.cancel()
+        val tabH = ExtFreeformConfig.dp(context, ExtFreeformConfig.EDGE_TAB_HEIGHT_DP)
+        val (dockSide, tabY) = findEdgeSlot(state, side, anchorY - tabH / 2f)
         state.mode = ExtFreeformMode.EDGE
-        state.edgeSide = side
+        state.edgeSide = dockSide
+        state.edgeY = tabY
+        state.dockedAtMs = SystemClock.uptimeMillis()
+        state.exitAnimating = true
         pinOnTop(state, interactive = false)
         reportTombstoneState(state, ExtFreeformConfig.TOMBSTONE_STATE_EDGE_DOCKED)
-        val t = SurfaceControl.Transaction()
-        applyGeometry(t, state, state.leash)
-        t.apply()
+
+        val scale = minOf(state.scale, miniScale(state))
+        val width = state.logicalBounds.width() * scale
+        val height = state.logicalBounds.height() * scale
+        val shadow = ExtFreeformConfig.dp(context, ExtFreeformConfig.SHADOW_RADIUS_DP)
+        val (screenW, _) = displaySize()
+        animateStateTo(
+            state,
+            targetX = if (dockSide == ExtEdgeSide.LEFT) -width - shadow else screenW + shadow,
+            targetY = tabY + (tabH - height) / 2f,
+            targetScale = scale,
+            isOpen = false,
+        ) {
+            state.exitAnimating = false
+            val t = SurfaceControl.Transaction()
+            applyGeometry(t, state, state.leash)
+            t.apply()
+        }
         compactMiniSlots()
+    }
+
+    /**
+     * 给贴边标签找位置：同侧已有标签时上下错开，这一侧满了换到另一侧。
+     * 两侧都满时，这一侧最早贴边的应用退到后台，不关闭。
+     */
+    private fun findEdgeSlot(
+        state: ExtFreeformTaskState,
+        side: ExtEdgeSide,
+        wantedY: Float,
+    ): Pair<ExtEdgeSide, Float> {
+        freeEdgeY(state, side, wantedY)?.let { return side to it }
+        val otherSide = if (side == ExtEdgeSide.LEFT) ExtEdgeSide.RIGHT else ExtEdgeSide.LEFT
+        freeEdgeY(state, otherSide, wantedY)?.let { return otherSide to it }
+        val oldest = dockedTasks(state, side).minByOrNull { it.dockedAtMs } ?: return side to wantedY
+        val y = oldest.edgeY
+        sendToBackground(oldest)
+        return side to y
+    }
+
+    private fun dockedTasks(excluding: ExtFreeformTaskState, side: ExtEdgeSide) =
+        (0 until tasks.size())
+            .map { tasks.valueAt(it) }
+            .filter { it !== excluding && it.mode == ExtFreeformMode.EDGE && it.edgeSide == side }
+
+    /** 离 [wantedY] 最近、又不压住同侧其他标签的位置；没有空位时返回 null。 */
+    private fun freeEdgeY(state: ExtFreeformTaskState, side: ExtEdgeSide, wantedY: Float): Float? {
+        val (_, screenH) = displaySize()
+        val tabH = ExtFreeformConfig.dp(context, ExtFreeformConfig.EDGE_TAB_HEIGHT_DP)
+        val step = tabH + ExtFreeformConfig.dp(context, ExtFreeformConfig.EDGE_TAB_GAP_DP)
+        val min = ExtFreeformConfig.dp(context, ExtFreeformConfig.EDGE_TAB_SAFE_MARGIN_DP)
+        val max = (screenH - min - tabH).coerceAtLeast(min)
+        val taken = dockedTasks(state, side).map { it.edgeY }
+        val wanted = wantedY.coerceIn(min, max)
+        return (listOf(wanted) + taken.flatMap { listOf(it - step, it + step) })
+            .filter { y -> y in min..max && taken.all { abs(it - y) > step - 1f } }
+            .minByOrNull { abs(it - wanted) }
     }
 
     private fun restoreToNormal(state: ExtFreeformTaskState) {
         demoteExistingNormalWindow(excludingTaskId = state.taskId)
         state.mode = ExtFreeformMode.FREEFORM
+        state.exitAnimating = false
         pinOnTop(state, interactive = true)
         reportTombstoneState(state, ExtFreeformConfig.TOMBSTONE_STATE_VISIBLE)
         compactMiniSlots()
@@ -586,12 +711,67 @@ class ExtFreeformController(
     private fun requestFullscreen(state: ExtFreeformTaskState) {
         clearImeAdjustment(state)
         reportTombstoneState(state, ExtFreeformConfig.TOMBSTONE_STATE_NONE)
+        if (state.leash.isValid) {
+            // 迷你小窗的圆角和阴影不带到全屏
+            SurfaceControl.Transaction()
+                .setCornerRadius(state.leash, 0f)
+                .setShadowRadius(state.leash, 0f)
+                .apply()
+        }
         val wct = WindowContainerTransaction()
         unpin(state, wct)
         wct.setWindowingMode(state.taskInfo.token, WINDOWING_MODE_FULLSCREEN)
         wct.setBounds(state.taskInfo.token, Rect())
         wct.reorder(state.taskInfo.token, true)
         shellTaskOrganizer.applyTransaction(wct)
+    }
+
+    /** 向上甩出屏幕。应用只是退到后台，还能从最近任务找回来；真正关闭要点操作条的“关闭”。 */
+    private fun flingAway(state: ExtFreeformTaskState, vy: Float) {
+        clearImeAdjustment(state)
+        state.mode = ExtFreeformMode.CLOSED
+        state.exitAnimating = true
+        val scale = state.scale * FLING_AWAY_SCALE
+        val width = state.logicalBounds.width() * scale
+        val height = state.logicalBounds.height() * scale
+        val shadow = ExtFreeformConfig.dp(context, ExtFreeformConfig.SHADOW_RADIUS_DP)
+        animateStateTo(
+            state,
+            targetX = state.x + (state.visualWidth - width) / 2f,
+            targetY = -height - shadow * 2,
+            targetScale = scale,
+            isOpen = false,
+            velY = vy.coerceAtMost(0f),
+        ) {
+            sendToBackground(state)
+        }
+        compactMiniSlots()
+    }
+
+    /** 退出小窗并退到后台，保留在最近任务里，再打开时是全屏。 */
+    private fun sendToBackground(state: ExtFreeformTaskState) {
+        clearImeAdjustment(state)
+        state.mode = ExtFreeformMode.CLOSED
+        state.exitAnimating = false
+        val leash = state.leash
+        if (leash.isValid) {
+            // 还原缩放和圆角，否则再次打开时会带着小窗的样子。隐藏后由打开时的过渡动画重新显示
+            SurfaceControl.Transaction()
+                .hide(leash)
+                .setMatrix(leash, 1f, 0f, 0f, 1f)
+                .setPosition(leash, 0f, 0f)
+                .setWindowCrop(leash, null)
+                .setCornerRadius(leash, 0f)
+                .setShadowRadius(leash, 0f)
+                .apply()
+        }
+        val wct = WindowContainerTransaction()
+        unpin(state, wct)
+        wct.setWindowingMode(state.taskInfo.token, WINDOWING_MODE_FULLSCREEN)
+        wct.setBounds(state.taskInfo.token, Rect())
+        wct.reorder(state.taskInfo.token, false)
+        shellTaskOrganizer.applyTransaction(wct)
+        onTaskVanished(state.taskId)
     }
 
     private fun requestClose(state: ExtFreeformTaskState) {
@@ -684,7 +864,13 @@ class ExtFreeformController(
         isOpen: Boolean,
         velX: Float = 0f,
         velY: Float = 0f,
+        onSettled: (() -> Unit)? = null,
     ) {
+        if (onSettled != null) {
+            settleActions.put(state.taskId, onSettled)
+        } else {
+            settleActions.remove(state.taskId)
+        }
         var spring = springs[state.taskId]
         if (spring == null) {
             spring = ExtFreeformSpring(
@@ -695,6 +881,11 @@ class ExtFreeformController(
                     val t = SurfaceControl.Transaction()
                     applyGeometry(t, state, state.leash)
                     t.apply()
+                },
+                onEnd = {
+                    val action = settleActions[state.taskId]
+                    settleActions.remove(state.taskId)
+                    action?.invoke()
                 },
             )
             springs.put(state.taskId, spring)
@@ -715,6 +906,11 @@ class ExtFreeformController(
             velX = velX,
             velY = velY,
         )
+    }
+
+    private fun cancelSpring(taskId: Int) {
+        springs[taskId]?.cancel()
+        settleActions.remove(taskId)
     }
 
     // ==================== IME 避让（先上移至 54dp，再缩逻辑高度） ====================
@@ -811,17 +1007,24 @@ class ExtFreeformController(
         }
     }
 
-    override fun onMoveStart(state: ExtFreeformTaskState) = onShellMain(state) {
-        springs[state.taskId]?.cancel()
-    }
+    /** 触摸事件比状态切换晚到时丢掉，例如双击时的第二下。 */
+    private fun onShellMainIn(
+        mode: ExtFreeformMode,
+        state: ExtFreeformTaskState,
+        block: () -> Unit,
+    ) = onShellMain(state) { if (state.mode == mode) block() }
 
-    override fun onMove(state: ExtFreeformTaskState, x: Float, y: Float) = onShellMain(state) {
-        state.x = x
-        state.y = y
-        val t = SurfaceControl.Transaction()
-        applyGeometry(t, state, state.leash)
-        t.apply()
-    }
+    override fun onMoveStart(state: ExtFreeformTaskState) =
+        onShellMainIn(ExtFreeformMode.FREEFORM, state) { cancelSpring(state.taskId) }
+
+    override fun onMove(state: ExtFreeformTaskState, x: Float, y: Float) =
+        onShellMainIn(ExtFreeformMode.FREEFORM, state) {
+            state.x = x
+            state.y = y
+            val t = SurfaceControl.Transaction()
+            applyGeometry(t, state, state.leash)
+            t.apply()
+        }
 
     override fun onMoveEnd(
         state: ExtFreeformTaskState,
@@ -829,7 +1032,7 @@ class ExtFreeformController(
         rawY: Float,
         vx: Float,
         vy: Float,
-    ) = onShellMain(state) {
+    ) = onShellMainIn(ExtFreeformMode.FREEFORM, state) {
         val (screenW, _) = displaySize()
         val miniY = ExtFreeformConfig.dp(context, ExtFreeformConfig.MINI_HOT_ZONE_Y_DP)
         val miniX = ExtFreeformConfig.dp(context, ExtFreeformConfig.MINI_HOT_ZONE_X_DP)
@@ -838,8 +1041,8 @@ class ExtFreeformController(
             rawY < miniY && (rawX < miniX || rawX > screenW - miniX) -> {
                 transitionToMini(state, if (rawX < screenW / 2f) ExtEdgeSide.LEFT else ExtEdgeSide.RIGHT)
             }
-            rawX < edgeZone -> transitionToEdge(state, ExtEdgeSide.LEFT)
-            rawX > screenW - edgeZone -> transitionToEdge(state, ExtEdgeSide.RIGHT)
+            rawX < edgeZone -> transitionToEdge(state, ExtEdgeSide.LEFT, rawY)
+            rawX > screenW - edgeZone -> transitionToEdge(state, ExtEdgeSide.RIGHT, rawY)
             else -> {
                 clampNormalPosition(state)
                 state.rememberNormalGeometry()
@@ -849,8 +1052,8 @@ class ExtFreeformController(
     }
 
     override fun onScale(state: ExtFreeformTaskState, anchorRight: Boolean, deltaPx: Float) =
-        onShellMain(state) {
-            springs[state.taskId]?.cancel()
+        onShellMainIn(ExtFreeformMode.FREEFORM, state) {
+            cancelSpring(state.taskId)
             val logicalW = state.logicalBounds.width().coerceAtLeast(1)
             val rightEdge = state.x + state.visualWidth
             val deltaW = if (anchorRight) -deltaPx else deltaPx
@@ -868,37 +1071,39 @@ class ExtFreeformController(
             t.apply()
         }
 
-    override fun onScaleEnd(state: ExtFreeformTaskState) = onShellMain(state) {
-        clampNormalPosition(state)
-        state.rememberNormalGeometry()
-        val t = SurfaceControl.Transaction()
-        applyGeometry(t, state, state.leash)
-        t.apply()
-    }
+    override fun onScaleEnd(state: ExtFreeformTaskState) =
+        onShellMainIn(ExtFreeformMode.FREEFORM, state) {
+            clampNormalPosition(state)
+            state.rememberNormalGeometry()
+            val t = SurfaceControl.Transaction()
+            applyGeometry(t, state, state.leash)
+            t.apply()
+        }
 
-    override fun onBottomDrag(state: ExtFreeformTaskState, dyPx: Float) = onShellMain(state) {
-        springs[state.taskId]?.cancel()
-        // 窗口跟着手指：上推缩小（松手关闭），下拉放大（松手全屏）
-        val progress = (abs(dyPx) / ExtFreeformConfig.dp(context, BOTTOM_DRAG_RANGE_DP)).coerceIn(0f, 1f)
-        val factor = if (dyPx < 0f) 1f - 0.25f * progress else 1f + 0.12f * progress
-        val savedWidth = state.logicalBounds.width() * state.savedNormalScale
-        state.scale = state.savedNormalScale * factor
-        state.x = state.savedNormalX + (savedWidth - state.visualWidth) / 2f
-        state.y = state.savedNormalY + if (dyPx < 0f) dyPx * 0.5f else 0f
-        val t = SurfaceControl.Transaction()
-        applyGeometry(t, state, state.leash)
-        t.apply()
-    }
+    override fun onBottomDrag(state: ExtFreeformTaskState, dyPx: Float) =
+        onShellMainIn(ExtFreeformMode.FREEFORM, state) {
+            cancelSpring(state.taskId)
+            // 窗口跟着手指：上推缩小（松手退到后台），下拉放大（松手全屏）
+            val progress = (abs(dyPx) / ExtFreeformConfig.dp(context, BOTTOM_DRAG_RANGE_DP)).coerceIn(0f, 1f)
+            val factor = if (dyPx < 0f) 1f - 0.25f * progress else 1f + 0.12f * progress
+            val savedWidth = state.logicalBounds.width() * state.savedNormalScale
+            state.scale = state.savedNormalScale * factor
+            state.x = state.savedNormalX + (savedWidth - state.visualWidth) / 2f
+            state.y = state.savedNormalY + if (dyPx < 0f) dyPx * 0.5f else 0f
+            val t = SurfaceControl.Transaction()
+            applyGeometry(t, state, state.leash)
+            t.apply()
+        }
 
     override fun onBottomDragEnd(state: ExtFreeformTaskState, dyPx: Float, vyDpPerSec: Float) =
-        onShellMain(state) {
+        onShellMainIn(ExtFreeformMode.FREEFORM, state) {
             val threshold = ExtFreeformConfig.dp(context, ExtFreeformConfig.FULLSCREEN_DRAG_DP)
             when {
                 dyPx > threshold || vyDpPerSec > ExtFreeformConfig.FLING_THRESHOLD_DP_PER_SEC -> {
                     requestFullscreen(state)
                 }
                 dyPx < -threshold || vyDpPerSec < -ExtFreeformConfig.FLING_THRESHOLD_DP_PER_SEC -> {
-                    requestClose(state)
+                    flingAway(state, vyDpPerSec * context.resources.displayMetrics.density)
                 }
                 else ->
                     animateStateTo(
@@ -925,14 +1130,15 @@ class ExtFreeformController(
 
     // ==================== 迷你 / 贴边手势回调 ====================
 
-    override fun onMiniMove(state: ExtFreeformTaskState, x: Float, y: Float) = onShellMain(state) {
-        springs[state.taskId]?.cancel()
-        state.x = x
-        state.y = y
-        val t = SurfaceControl.Transaction()
-        applyGeometry(t, state, state.leash)
-        t.apply()
-    }
+    override fun onMiniMove(state: ExtFreeformTaskState, x: Float, y: Float) =
+        onShellMainIn(ExtFreeformMode.MINI, state) {
+            cancelSpring(state.taskId)
+            state.x = x
+            state.y = y
+            val t = SurfaceControl.Transaction()
+            applyGeometry(t, state, state.leash)
+            t.apply()
+        }
 
     override fun onMiniMoveEnd(
         state: ExtFreeformTaskState,
@@ -940,13 +1146,25 @@ class ExtFreeformController(
         rawY: Float,
         vx: Float,
         vy: Float,
-    ) = onShellMain(state) {
+    ) = onShellMainIn(ExtFreeformMode.MINI, state) {
         val (screenW, _) = displaySize()
         val edgeZone = ExtFreeformConfig.dp(context, ExtFreeformConfig.EDGE_HOT_ZONE_DP)
+        val fling =
+            ExtFreeformConfig.dp(context, ExtFreeformConfig.FLING_THRESHOLD_DP_PER_SEC)
         when {
-            rawX < edgeZone -> transitionToEdge(state, ExtEdgeSide.LEFT)
-            rawX > screenW - edgeZone -> transitionToEdge(state, ExtEdgeSide.RIGHT)
+            rawX < edgeZone -> transitionToEdge(state, ExtEdgeSide.LEFT, rawY)
+            rawX > screenW - edgeZone -> transitionToEdge(state, ExtEdgeSide.RIGHT, rawY)
             else -> {
+                // 快速滑动按方向，慢速按松手的位置，决定停在哪一侧
+                val toLeft =
+                    if (abs(vx) > fling) vx < 0f
+                    else state.x + state.visualWidth / 2f < screenW / 2f
+                val side = if (toLeft) ExtEdgeSide.LEFT else ExtEdgeSide.RIGHT
+                if (side != state.miniSide) {
+                    state.miniSlot = freeMiniSlot(state, side)
+                    state.miniSide = side
+                    compactMiniSlots()
+                }
                 val target = computeMiniTarget(state, screenW, state.miniSlot)
                 animateStateTo(state, target.first, target.second, target.third, isOpen = false, vx, vy)
             }
@@ -954,24 +1172,57 @@ class ExtFreeformController(
     }
 
     override fun onMiniSingleTap(state: ExtFreeformTaskState) =
-        onShellMain(state) { restoreToNormal(state) }
+        onShellMainIn(ExtFreeformMode.MINI, state) { restoreToNormal(state) }
 
-    override fun onMiniDoubleTap(state: ExtFreeformTaskState) =
-        onShellMain(state) { requestFullscreen(state) }
+    override fun onMiniLongPress(state: ExtFreeformTaskState) =
+        onShellMainIn(ExtFreeformMode.MINI, state) { requestFullscreen(state) }
 
-    override fun onMiniDismiss(state: ExtFreeformTaskState) =
-        onShellMain(state) { requestClose(state) }
+    override fun onMiniDismiss(state: ExtFreeformTaskState, vy: Float) =
+        onShellMainIn(ExtFreeformMode.MINI, state) { flingAway(state, vy) }
 
     override fun onEdgeTap(state: ExtFreeformTaskState) =
-        onShellMain(state) { restoreToNormal(state) }
+        onShellMainIn(ExtFreeformMode.EDGE, state) { restoreToNormal(state) }
 
     // ==================== ExtFreeformBridge.Host ====================
 
     override fun isEnabled(): Boolean = ExtFreeformConfig.isEnabled()
 
+    override fun isSmallWindowTask(taskId: Int): Boolean {
+        if (taskId == openingTaskId) return true
+        val state = tasks[taskId] ?: return false
+        return state.mode != ExtFreeformMode.CLOSED
+    }
+
+    /** 从最近任务打开小窗后回到桌面，不把满屏卡片留在小窗后面。 */
+    private fun goHome() {
+        val home =
+            Intent(Intent.ACTION_MAIN)
+                .addCategory(Intent.CATEGORY_HOME)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        try {
+            context.startActivityAsUser(home, UserHandle.CURRENT)
+        } catch (e: Exception) {
+            Log.w(TAG, "Failed to leave overview", e)
+        }
+    }
+
     override fun openPackageInFreeform(packageName: String) {
         if (!ExtFreeformConfig.isEnabled()) return
+        mainExecutor.execute { launchPackageInFreeform(packageName) }
+    }
+
+    private fun launchPackageInFreeform(packageName: String) {
+        // 已经是小窗、迷你或贴边时直接恢复，再启动一次不会有反应
+        val existing =
+            (0 until tasks.size())
+                .map { tasks.valueAt(it) }
+                .firstOrNull { it.packageName == packageName && it.mode != ExtFreeformMode.CLOSED }
+        if (existing != null) {
+            restoreToNormal(existing)
+            return
+        }
         val launchIntent = context.packageManager.getLaunchIntentForPackage(packageName) ?: return
+        if (shellController.isOverviewVisible(Display.DEFAULT_DISPLAY)) goHome()
         launchIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         val options = ActivityOptions.makeBasic().apply {
             launchWindowingMode = WINDOWING_MODE_FREEFORM
@@ -1000,20 +1251,38 @@ class ExtFreeformController(
     override fun openTaskInFreeform(taskId: Int) {
         if (!ExtFreeformConfig.isEnabled()) return
         mainExecutor.execute {
-            val existing = tasks[taskId]
-            if (existing != null) {
-                restoreToNormal(existing)
-                return@execute
-            }
-            val options = ActivityOptions.makeBasic().apply {
-                launchWindowingMode = WINDOWING_MODE_FREEFORM
-                launchDisplayId = Display.DEFAULT_DISPLAY
-            }
-            try {
-                ActivityManager.getService().startActivityFromRecents(taskId, options.toBundle())
-            } catch (e: Exception) {
-                Log.w(TAG, "Failed to open task #$taskId in freeform", e)
-            }
+            // 先去掉卡片再离开最近任务，桌面刷新列表时才不会又加回来
+            if (tasks[taskId] == null) markOpening(taskId)
+            // 这个入口只有最近任务在用。先回桌面再打开，桌面才不会盖住小窗
+            goHome()
+            launchTaskInFreeform(taskId)
+        }
+    }
+
+    private fun markOpening(taskId: Int) {
+        openingTaskId = taskId
+        // 没有打开成功时恢复它在最近任务里的卡片
+        mainExecutor.executeDelayed(
+            { if (openingTaskId == taskId) openingTaskId = -1 },
+            OPENING_TIMEOUT_MS,
+        )
+    }
+
+    private fun launchTaskInFreeform(taskId: Int) {
+        val existing = tasks[taskId]
+        if (existing != null) {
+            restoreToNormal(existing)
+            return
+        }
+        val options = ActivityOptions.makeBasic().apply {
+            launchWindowingMode = WINDOWING_MODE_FREEFORM
+            launchDisplayId = Display.DEFAULT_DISPLAY
+        }
+        try {
+            ActivityManager.getService().startActivityFromRecents(taskId, options.toBundle())
+        } catch (e: Exception) {
+            if (openingTaskId == taskId) openingTaskId = -1
+            Log.w(TAG, "Failed to open task #$taskId in freeform", e)
         }
     }
 
@@ -1027,7 +1296,8 @@ class ExtFreeformController(
             }
             pendingMiniTaskId = taskId
             pendingMiniStartRect = startRect
-            openTaskInFreeform(taskId)
+            markOpening(taskId)
+            launchTaskInFreeform(taskId)
         }
     }
 
@@ -1048,5 +1318,8 @@ class ExtFreeformController(
         private const val TAG = "ExtFreeform"
         /** 手指移动这么远时，跟手缩放达到最大。 */
         private const val BOTTOM_DRAG_RANGE_DP = 180f
+        /** 向上甩出屏幕时顺带缩小一些。 */
+        private const val FLING_AWAY_SCALE = 0.8f
+        private const val OPENING_TIMEOUT_MS = 3_000L
     }
 }
