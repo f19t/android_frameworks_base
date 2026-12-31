@@ -122,13 +122,13 @@ class SystemEventCoordinatorTest(flags: FlagsParameterization) : SysuiTestCase()
         }
 
     @Test
-    fun startObserving_batteryPluggedInAfterStart_propagatesEvent() =
+    fun startObserving_batteryPluggedInAfterStart_doesNotPropagateEvent() =
         testScope.runTest {
             systemEventCoordinator.startObserving()
 
             batteryController._isPluggedIn = true
 
-            verify(scheduler).onStatusEvent(any<BatteryEvent>())
+            verify(scheduler, never()).onStatusEvent(any<BatteryEvent>())
         }
 
     @Test

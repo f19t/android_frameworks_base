@@ -73,7 +73,7 @@ constructor(
     private lateinit var scheduler: SystemStatusAnimationScheduler
 
     fun startObserving() {
-        batteryController.addCallback(batteryStateListener)
+        // 插电提示由 Duo 状态栏指示器和灵动岛显示，这里不再监听电池，避免弹出原生电池图标
         privacyController.addCallback(privacyStateListener)
         if (
             !Flags.statusBarIsConnectedDisplayChipControlledByConfig() ||
@@ -84,7 +84,6 @@ constructor(
     }
 
     fun stopObserving() {
-        batteryController.removeCallback(batteryStateListener)
         privacyController.removeCallback(privacyStateListener)
         connectedDisplayCollectionJob?.cancel()
     }
