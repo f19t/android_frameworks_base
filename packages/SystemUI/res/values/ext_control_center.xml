@@ -41,7 +41,7 @@
     <string name="ext_cc_edit_tiles">Edit tiles</string>
     <string name="ext_cc_added_tiles">Added (<xliff:g id="count" example="14">%1$d</xliff:g>)</string>
     <string name="ext_cc_available_tiles">Available (tap + to add)</string>
-    <string name="ext_cc_edit_hint">Tap to reorder · tap − to remove</string>
+    <string name="ext_cc_edit_hint">Hold and drag to reorder · tap − to remove</string>
     <string name="ext_cc_all_tiles_added">All tiles have been added</string>
     <string name="ext_cc_primary_tile">Primary</string>
     <string name="ext_cc_move_prev">← Prev</string>

@@ -39,7 +39,7 @@
     <string name="ext_cc_edit_tiles">编辑磁贴</string>
     <string name="ext_cc_added_tiles">已添加（<xliff:g id="count" example="14">%1$d</xliff:g>）</string>
     <string name="ext_cc_available_tiles">可添加（点击 + 加入）</string>
-    <string name="ext_cc_edit_hint">点磁贴排序 · 点 − 移除</string>
+    <string name="ext_cc_edit_hint">按住拖动排序 · 点 − 移除</string>
     <string name="ext_cc_all_tiles_added">所有磁贴均已添加</string>
     <string name="ext_cc_primary_tile">主磁贴</string>
     <string name="ext_cc_move_prev">← 前移</string>

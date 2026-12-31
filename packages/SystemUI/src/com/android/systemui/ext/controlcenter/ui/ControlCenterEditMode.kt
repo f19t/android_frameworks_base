@@ -17,12 +17,16 @@
 package com.android.systemui.ext.controlcenter.ui
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.animateOffsetAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Arrangement.spacedBy
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -32,6 +36,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -42,14 +47,20 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -60,11 +71,13 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.zIndex
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.android.systemui.common.ui.compose.Icon as SysUiIcon
 import com.android.systemui.common.ui.compose.load
 import com.android.systemui.ext.ui.ExtColors
 import com.android.systemui.ext.ui.ExtHaptics
+import com.android.systemui.ext.ui.ExtMotion
 import com.android.systemui.ext.ui.extPressScale
 import com.android.systemui.qs.panels.ui.viewmodel.AvailableEditActions
 import com.android.systemui.qs.panels.ui.viewmodel.EditModeViewModel
@@ -75,7 +88,8 @@ import com.android.systemui.res.R
 /**
  * 全屏 ColorOS 风格磁贴编辑页，直接复用系统 [EditModeViewModel] 的持久化与可用性过滤。
  *
- * 点击红色 − 移除，点击蓝色 + 添加，点击已添加磁贴选中后通过前移/后移按钮精确排序。
+ * 点击红色 − 移除，点击蓝色 + 添加，按住已添加的磁贴拖动排序。
+ * 点一下已添加的磁贴会出现前移和后移按钮，供读屏软件等不方便拖动时使用。
  */
 @Composable
 fun ControlCenterEditMode(
@@ -234,11 +248,14 @@ fun ControlCenterEditMode(
                             style = TextStyle(fontSize = 12.sp),
                         )
                     }
-                    EditTileGrid(
+                    ReorderableTileGrid(
                         tiles = currentTiles,
                         selectedSpec = selectedSpec,
                         primarySpecs = primarySpecs,
-                        isCurrentSection = true,
+                        onReorder = { specs ->
+                            selectedSpec = null
+                            viewModel.setTiles(specs)
+                        },
                         onTileClick = { tile ->
                             ExtHaptics.click(view)
                             selectedSpec =
@@ -413,6 +430,110 @@ private fun EditTileGrid(
     }
 }
 
+/** 已添加的磁贴。按住后跟手拖动，经过的磁贴自动让位，松手保存。 */
+@Composable
+private fun ReorderableTileGrid(
+    tiles: List<EditTileViewModel>,
+    selectedSpec: TileSpec?,
+    primarySpecs: Set<TileSpec>,
+    onReorder: (List<TileSpec>) -> Unit,
+    onTileClick: (EditTileViewModel) -> Unit,
+    onBadgeClick: (EditTileViewModel) -> Unit,
+) {
+    val view = LocalView.current
+    val density = LocalDensity.current
+    val columns = ControlCenterDimens.Columns
+    // 拖动时先改这份顺序，松手才写回系统
+    var order by remember(tiles) { mutableStateOf(tiles) }
+    var dragged by remember { mutableStateOf<TileSpec?>(null) }
+    var dragOffset by remember { mutableStateOf(Offset.Zero) }
+    val currentOnReorder by rememberUpdatedState(onReorder)
+    val rowHeight = with(density) { 63.dp + 16.sp.toDp() + REORDER_ROW_GAP }
+
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        val cellWidthPx = constraints.maxWidth.toFloat() / columns
+        val rowHeightPx = with(density) { rowHeight.toPx() }
+        val rows = (order.size + columns - 1) / columns
+        fun cellOf(index: Int) =
+            Offset((index % columns) * cellWidthPx, (index / columns) * rowHeightPx)
+        fun indexAt(position: Offset): Int {
+            val column = (position.x / cellWidthPx).toInt().coerceIn(0, columns - 1)
+            val row = (position.y / rowHeightPx).toInt().coerceAtLeast(0)
+            return (row * columns + column).coerceIn(0, order.lastIndex.coerceAtLeast(0))
+        }
+
+        Box(
+            Modifier.fillMaxWidth()
+                .height((rowHeight * rows - REORDER_ROW_GAP).coerceAtLeast(0.dp))
+                .pointerInput(cellWidthPx, rowHeightPx) {
+                    detectDragGesturesAfterLongPress(
+                        onDragStart = { start ->
+                            if (order.isNotEmpty()) {
+                                val index = indexAt(start)
+                                dragged = order[index].tileSpec
+                                dragOffset = cellOf(index)
+                                ExtHaptics.longPress(view)
+                            }
+                        },
+                        onDrag = { change, amount ->
+                            change.consume()
+                            val spec = dragged ?: return@detectDragGesturesAfterLongPress
+                            dragOffset += amount
+                            val from = order.indexOfFirst { it.tileSpec == spec }
+                            val center = dragOffset + Offset(cellWidthPx / 2, rowHeightPx / 2)
+                            val to = indexAt(center)
+                            if (from >= 0 && from != to) {
+                                order = order.toMutableList().apply { add(to, removeAt(from)) }
+                                ExtHaptics.segment(view)
+                            }
+                        },
+                        onDragEnd = {
+                            if (dragged != null) currentOnReorder(order.map { it.tileSpec })
+                            dragged = null
+                        },
+                        onDragCancel = {
+                            order = tiles
+                            dragged = null
+                        },
+                    )
+                }
+        ) {
+            order.forEachIndexed { index, tile ->
+                key(tile.tileSpec) {
+                    val isDragged = tile.tileSpec == dragged
+                    val target = cellOf(index)
+                    val settled by
+                        animateOffsetAsState(target, ExtMotion.control(), label = "tileSlot")
+                    val scale by
+                        animateFloatAsState(
+                            if (isDragged) 1.1f else 1f,
+                            ExtMotion.control(),
+                            label = "tileLift",
+                        )
+                    EditTileItem(
+                        tile = tile,
+                        selected = tile.tileSpec == selectedSpec,
+                        isPrimary = tile.tileSpec in primarySpecs,
+                        isCurrentSection = true,
+                        onClick = { onTileClick(tile) },
+                        onBadgeClick = { onBadgeClick(tile) },
+                        modifier =
+                            Modifier.zIndex(if (isDragged) 1f else 0f)
+                                .width(with(density) { cellWidthPx.toDp() })
+                                .graphicsLayer {
+                                    val position = if (isDragged) dragOffset else settled
+                                    translationX = position.x
+                                    translationY = position.y
+                                    scaleX = scale
+                                    scaleY = scale
+                                },
+                    )
+                }
+            }
+        }
+    }
+}
+
 @Composable
 private fun EditTileItem(
     tile: EditTileViewModel,
@@ -513,4 +634,5 @@ private fun EditTileItem(
     }
 }
 
+private val REORDER_ROW_GAP = 14.dp
 private val DANGER_RED = Color(0xFFD02B22)

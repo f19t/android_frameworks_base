@@ -42,6 +42,9 @@ import com.android.systemui.settings.UserTracker
 import com.android.systemui.statusbar.phone.SystemUIDialog
 import com.android.systemui.statusbar.phone.SystemUIDialogFactory
 import com.android.systemui.statusbar.policy.BluetoothController
+import com.android.systemui.volume.domain.interactor.VolumePanelNavigationInteractor
+import com.android.systemui.volume.ui.navigation.VolumeNavigator
+import dagger.Lazy
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -74,6 +77,8 @@ constructor(
     private val extDevicesDialogController: ExtDevicesDialogController,
     private val systemUIDialogFactory: SystemUIDialogFactory,
     private val currentTilesInteractor: CurrentTilesInteractor,
+    private val volumeNavigator: Lazy<VolumeNavigator>,
+    private val volumePanelNavigation: Lazy<VolumePanelNavigationInteractor>,
     mediaSource: ExtMediaSource,
 ) {
     private val mediaStream = AudioStream(AudioManager.STREAM_MUSIC)
@@ -202,6 +207,11 @@ constructor(
                 RingerMode(mode),
             )
         }
+    }
+
+    /** 长按音量滑块：打开包含媒体、通话、铃声等全部音量的面板。 */
+    fun openVolumePanel() {
+        volumeNavigator.get().openVolumePanel(volumePanelNavigation.get().getVolumePanelRoute())
     }
 
     fun openDevices() {

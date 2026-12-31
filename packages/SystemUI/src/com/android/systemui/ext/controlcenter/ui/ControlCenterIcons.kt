@@ -33,10 +33,13 @@ internal fun tileIconRes(spec: String): Int? =
         "dnd", "modes_dnd" -> R.drawable.ic_ext_tile_dnd
         "airplane" -> R.drawable.ic_ext_tile_airplane
         "hotspot" -> R.drawable.ic_ext_tile_hotspot
-        "dark", "inversion", "color_correction" -> R.drawable.ic_ext_tile_dark
+        "dark" -> R.drawable.ic_ext_tile_dark
+        "inversion" -> R.drawable.ic_ext_tile_invert
+        "color_correction" -> R.drawable.ic_ext_tile_color
         "battery", "powershare", "reverse" -> R.drawable.ic_ext_tile_battery
         "saver", "datasaver" -> R.drawable.ic_ext_tile_data_saver
-        "night", "reading_mode" -> R.drawable.ic_ext_tile_night
+        "night" -> R.drawable.ic_ext_tile_night
+        "reading_mode" -> R.drawable.ic_ext_tile_read
         "screenrecord" -> R.drawable.ic_ext_record
         "location" -> R.drawable.ic_ext_tile_location
         "alarm" -> R.drawable.ic_ext_alarm
@@ -47,7 +50,8 @@ internal fun tileIconRes(spec: String): Int? =
         "cameratoggle" -> R.drawable.ic_ext_tile_camera
         "controls" -> R.drawable.ic_ext_tile_controls
         "wallet" -> R.drawable.ic_ext_tile_wallet
-        "aod", "ambient_display" -> R.drawable.ic_ext_tile_aod
+        "aod" -> R.drawable.ic_ext_tile_aod
+        "ambient_display" -> R.drawable.ic_ext_tile_ambient
         "caffeine" -> R.drawable.ic_ext_tile_caffeine
         "heads_up" -> R.drawable.ic_ext_tile_heads_up
         "vpn" -> R.drawable.ic_ext_tile_vpn

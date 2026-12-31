@@ -26,6 +26,7 @@ import androidx.constraintlayout.widget.ConstraintLayout
 import androidx.core.view.children
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.android.compose.theme.PlatformTheme
+import com.android.internal.policy.SystemBarUtils
 import com.android.systemui.Flags
 import com.android.systemui.common.ui.compose.Icon
 import com.android.systemui.ext.volume.ui.RingerOption
@@ -94,6 +95,10 @@ constructor(
                     constrainedHeight = true
                     marginEnd = margin
                     marginStart = margin
+                    // 上下都让出状态栏的高度，横屏时按钮不会顶到屏幕边缘
+                    val inset = SystemBarUtils.getStatusBarHeight(root.context)
+                    topMargin = inset
+                    bottomMargin = inset
                 },
         )
         launch {
@@ -115,7 +120,11 @@ constructor(
         val available = ringer as? RingerViewModelState.Available
         VolumeBar(
             ringerOptions =
-                available?.uiModel?.availableButtons?.map { it.toOption() } ?: emptyList(),
+                available
+                    ?.uiModel
+                    ?.availableButtons
+                    ?.map { it.toOption() }
+                    ?.sortedBy { RINGER_ORDER.indexOf(it.mode) } ?: emptyList(),
             currentRinger = available?.uiModel?.selectedButton?.toOption(),
             ringerExpanded = available?.uiModel?.drawerState is RingerDrawerState.Open,
             onRingerClick = { option ->
@@ -201,6 +210,16 @@ constructor(
                 null
             },
         )
+    }
+
+    private companion object {
+        /** 与控制中心的铃声卡片顺序一致。 */
+        val RINGER_ORDER =
+            listOf(
+                AudioManager.RINGER_MODE_NORMAL,
+                AudioManager.RINGER_MODE_VIBRATE,
+                AudioManager.RINGER_MODE_SILENT,
+            )
     }
 
     private fun RingerButtonViewModel.toOption(): RingerOption {

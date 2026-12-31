@@ -21,6 +21,7 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement.SpaceBetween
 import androidx.compose.foundation.layout.Arrangement.spacedBy
 import androidx.compose.foundation.layout.Box
@@ -46,8 +47,10 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
@@ -62,6 +65,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
@@ -87,7 +91,6 @@ import com.android.systemui.ext.ui.ExtColors
 import com.android.systemui.ext.ui.ExtHaptics
 import com.android.systemui.ext.ui.ExtMotion
 import com.android.systemui.ext.ui.InteractiveVerticalSlider
-import com.android.systemui.ext.ui.VerticalSlider
 import com.android.systemui.ext.ui.extPressScale
 import com.android.systemui.res.R
 import kotlinx.coroutines.delay
@@ -230,7 +233,11 @@ fun ControlCenterLayout(
                 if (brightness != null) {
                     BrightnessSlider(brightness, R.string.ext_cc_brightness)
                 }
-                Slider(volume, R.drawable.ic_ext_vol, R.string.ext_cc_volume)
+                Slider(
+                    volume,
+                    if (volume.value > 0f) R.drawable.ic_ext_vol else R.drawable.ic_ext_vol_mute,
+                    R.string.ext_cc_volume,
+                )
             }
         }
         CardRow(Modifier.row(3)) {
@@ -416,6 +423,8 @@ private fun RoundTile(slot: TileSlot, modifier: Modifier) {
             ExtMotion.fade(),
             label = "tile",
         )
+    // 文字标签和圆形图标是同一个按钮，点文字也要有反应
+    var labelClick by remember { mutableStateOf<(() -> Unit)?>(null) }
     Column(
         modifier.alpha(if (tile.available) 1f else DISABLED_ALPHA),
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -426,6 +435,15 @@ private fun RoundTile(slot: TileSlot, modifier: Modifier) {
             CircleShape,
             Modifier.size(ControlCenterDimens.TileCircle).extPressScale(tile.available),
         ) { actions ->
+            val onClick = {
+                if (tile.toggleable || tile.dualTarget) {
+                    ExtHaptics.toggle(view, !tile.active)
+                } else {
+                    ExtHaptics.click(view)
+                }
+                if (tile.dualTarget) actions.onToggle() else actions.onClick()
+            }
+            SideEffect { labelClick = onClick }
             Box(
                 Modifier.fillMaxSize()
                     .combinedClickable(
@@ -446,14 +464,7 @@ private fun RoundTile(slot: TileSlot, modifier: Modifier) {
                             } else {
                                 null
                             },
-                        onClick = {
-                            if (tile.toggleable || tile.dualTarget) {
-                                ExtHaptics.toggle(view, !tile.active)
-                            } else {
-                                ExtHaptics.click(view)
-                            }
-                            if (tile.dualTarget) actions.onToggle() else actions.onClick()
-                        },
+                        onClick = onClick,
                     )
                     .tileSemantics(tile, tile.toggleable),
                 contentAlignment = Alignment.Center,
@@ -466,6 +477,10 @@ private fun RoundTile(slot: TileSlot, modifier: Modifier) {
         }
         Text(
             tile.label,
+            // 只接触摸，读屏软件仍只读上面的圆形按钮
+            Modifier.fillMaxWidth().pointerInput(tile.available) {
+                if (tile.available) detectTapGestures { labelClick?.invoke() }
+            },
             color = colors.text,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
@@ -529,15 +544,16 @@ private fun RowScope.BrightnessSlider(slider: SliderUi, label: Int) {
 
 @Composable
 private fun RowScope.Slider(slider: SliderUi, icon: Int, label: Int) {
-    VerticalSlider(
+    InteractiveVerticalSlider(
         value = slider.value,
         label = stringResource(label),
         onChange = slider.onChange,
         onFinished = slider.onFinished,
         onBlocked = slider.onBlocked,
         steps = slider.steps,
+        onLongPress = slider.onLongPress,
         modifier = Modifier.weight(1f).fillMaxHeight(),
-    ) { tint ->
+    ) { tint, _, _ ->
         Icon(
             painterResource(icon),
             contentDescription = null,

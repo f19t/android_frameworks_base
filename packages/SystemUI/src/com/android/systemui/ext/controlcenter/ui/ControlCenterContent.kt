@@ -17,6 +17,8 @@
 package com.android.systemui.ext.controlcenter.ui
 
 import android.content.Context
+import android.content.Intent
+import android.provider.AlarmClock
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
@@ -25,6 +27,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.material3.Icon as ComposeIcon
@@ -76,7 +79,17 @@ fun ControlCenterContent(
     TileListener(tiles, listening)
     val (primary, others) = remember(tiles) { splitTiles(tiles) { it.spec.spec } }
     val primarySlots = remember(primary) { primary.map { SystemTile(it) } }
-    val otherSlots = remember(others) { others.map { SystemTile(it) } }
+    val context = LocalContext.current
+    // 没有时钟应用时，点“闹钟”什么也打不开
+    val hasAlarmApp = remember {
+        context.packageManager.resolveActivity(Intent(AlarmClock.ACTION_SHOW_ALARMS), 0) != null
+    }
+    // 当前用不了的磁贴（没有 SIM、没有钱包等）不占位置，能用时自动回来，编辑页里仍然看得到
+    val otherSlots =
+        remember(others) { others.map { SystemTile(it) } }
+            .filter { slot ->
+                key(slot) { slot.state().available } && (hasAlarmApp || slot.spec != "alarm")
+            }
 
     val clock by viewModel.clock.collectAsStateWithLifecycle(remember { viewModel.readClock() })
     val media by viewModel.media.collectAsStateWithLifecycle(null)
@@ -135,6 +148,7 @@ fun ControlCenterContent(
                     onFinished = { level -> volume?.let { viewModel.setVolume(level, it) } },
                     steps =
                         volume?.let { (it.maxVolume - it.minVolume - 1).coerceAtLeast(0) } ?: 0,
+                    onLongPress = viewModel::openVolumePanel,
                 ),
             connectedDevices = devices,
             activeDeviceName = activeDeviceName,
@@ -197,6 +211,9 @@ private fun brightness(
 
 /** 系统的一个快捷设置磁贴。 */
 private class SystemTile(private val tile: TileViewModel) : TileSlot {
+    val spec: String
+        get() = tile.spec.spec
+
     @Composable
     override fun state(): TileUi {
         val state by tile.state.collectAsStateWithLifecycle(tile.currentState)
