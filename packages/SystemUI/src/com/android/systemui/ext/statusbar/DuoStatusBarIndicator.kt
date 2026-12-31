@@ -17,8 +17,11 @@
 package com.android.systemui.ext.statusbar
 
 import android.graphics.Rect
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.width
@@ -43,12 +46,9 @@ import androidx.compose.ui.layout.onLayoutRectChanged
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextMeasurer
-import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.android.systemui.statusbar.phone.domain.interactor.IsAreaDark
 import kotlin.math.PI
@@ -61,7 +61,7 @@ import kotlinx.coroutines.delay
  * Duo 极简环 ↔ 光环胶囊 状态栏指示器（Compose Canvas 纯参数化绘制）。
  *
  * - 隐藏系统电量百分比时：24dp 正圆开口环，底部沿中心线排信号点阵（双卡内外双弧），环内显示 Wi-Fi / 5G / 飞行模式。
- * - 显示百分比或插电 3 秒提示时：弹性拉展为 52dp（瓦数时 58dp）无底色光环胶囊，左网络、中分隔点/闪电、右数字/功率。
+ * - 显示百分比或充电时：弹性拉展为 52dp（瓦数时 58dp）无底色光环胶囊，左网络、中分隔点/闪电、右数字/功率。
  * - 双灵动岛活动并存时：自动临时收束回 24dp 圆环，让出顶部横向空间。
  */
 @Composable
@@ -82,6 +82,12 @@ fun DuoStatusBarIndicator(
             animationSpec = spring(dampingRatio = 0.78f, stiffness = 420f),
             label = "duoMorph",
         )
+
+    // 网络图形切换时缩放淡入。每次换图形都从 0 开始，信号强弱变化不触发
+    val markEnter = remember(state.networkMark) { Animatable(0f) }
+    LaunchedEffect(markEnter) {
+        markEnter.animateTo(1f, tween(MARK_ENTER_MS, easing = MARK_ENTER_EASING))
+    }
 
     // OLED 防烧屏：仅在绘制阶段做 <= 1dp 的周期微移，不触发布局重排
     var burnInStep by remember { mutableIntStateOf(0) }
@@ -124,6 +130,7 @@ fun DuoStatusBarIndicator(
                     accentColor = accentColor,
                     textMeasurer = textMeasurer,
                     contentAlpha = (1f - morph / MORPH_SWITCH_THRESHOLD).coerceIn(0f, 1f),
+                    markEnter = markEnter.value,
                 )
             } else {
                 val capsuleContentAlpha =
@@ -137,6 +144,7 @@ fun DuoStatusBarIndicator(
                     accentColor = accentColor,
                     textMeasurer = textMeasurer,
                     contentAlpha = capsuleContentAlpha,
+                    markEnter = markEnter.value,
                 )
             }
         }
@@ -149,6 +157,7 @@ private fun DrawScope.drawDuoRing(
     accentColor: Color,
     textMeasurer: TextMeasurer,
     contentAlpha: Float,
+    markEnter: Float,
 ) {
     val w = size.width
     val h = size.height
@@ -158,7 +167,8 @@ private fun DrawScope.drawDuoRing(
     val strokeW = 1.85.dp.toPx()
     val stroke = Stroke(width = strokeW, cap = StrokeCap.Round, join = StrokeJoin.Round)
     val hasSims = !state.isAirplaneMode && state.sims.isNotEmpty()
-    val dualSim = hasSims && state.sims.size >= 2
+    // 下方要放钥匙时位置不够，只留主卡的信号点
+    val dualSim = hasSims && state.sims.size >= 2 && !state.networkMark.isStacked
     val r = if (dualSim) minDim * 0.39f else minDim * 0.42f
 
     val levelFrac = ((state.batteryLevel ?: 0).coerceIn(0, 100)) / 100f
@@ -334,47 +344,31 @@ private fun DrawScope.drawDuoRing(
     }
 
     // 环内中心内容
-    val innerAlpha = contentAlpha
     val centerY = if (dualSim) cy - 0.5.dp.toPx() else cy
-    when {
-        state.isAirplaneMode -> {
-            drawAirplaneGlyph(cx, centerY, 9.5.dp.toPx(), fgColor.copy(alpha = innerAlpha))
-        }
-        state.wifiConnected -> {
-            drawWifiGlyph(
-                cx = cx,
-                cy = centerY,
-                widthPx = 9.8.dp.toPx(),
-                color = fgColor.copy(alpha = innerAlpha),
-                level = state.wifiLevel,
-                noInternet = state.wifiNoInternet,
-            )
-        }
-        state.sims.isNotEmpty() -> {
-            drawCenteredLabel(
-                textMeasurer = textMeasurer,
-                text = state.sims[0].networkType,
-                cx = cx,
-                cy = centerY,
-                fontSizeSp = if (state.sims[0].networkType.length >= 3) 6.4f else 7.2f,
-                color = fgColor.copy(alpha = innerAlpha),
-                weight = FontWeight.ExtraBold,
-            )
-        }
-        else -> {
-            val pctText = state.batteryLevel?.toString() ?: "--"
-            val numColor =
-                if (state.isCharging || state.isPowerSave || state.isCritical) accentColor else fgColor
-            drawCenteredLabel(
-                textMeasurer = textMeasurer,
-                text = pctText,
-                cx = cx,
-                cy = centerY,
-                fontSizeSp = if (pctText.length >= 3) 6.6f else 7.8f,
-                color = numColor.copy(alpha = innerAlpha),
-                weight = FontWeight.Bold,
-            )
-        }
+    if (state.networkMark.icon == DuoNetworkIcon.NONE) {
+        val pctText = state.batteryLevel?.toString() ?: "--"
+        val numColor =
+            if (state.isCharging || state.isPowerSave || state.isCritical) accentColor else fgColor
+        drawCenteredLabel(
+            textMeasurer = textMeasurer,
+            text = pctText,
+            cx = cx,
+            cy = centerY,
+            fontSizeDp = if (pctText.length >= 3) 6.6f else 7.8f,
+            color = numColor.copy(alpha = contentAlpha),
+            weight = FontWeight.Bold,
+        )
+    } else {
+        drawNetworkMark(
+            mark = state.networkMark,
+            cx = cx,
+            cy = centerY,
+            wifiLevel = state.wifiLevel,
+            labelSizeDp = 7.2f,
+            color = fgColor.copy(alpha = contentAlpha),
+            textMeasurer = textMeasurer,
+            enter = markEnter,
+        )
     }
 }
 
@@ -384,6 +378,7 @@ private fun DrawScope.drawHaloCapsule(
     accentColor: Color,
     textMeasurer: TextMeasurer,
     contentAlpha: Float,
+    markEnter: Float,
 ) {
     val w = size.width
     val h = size.height
@@ -476,36 +471,20 @@ private fun DrawScope.drawHaloCapsule(
     }
 
     // 胶囊内部双槽位（左：网络；中：分隔点/闪电；右：电量数字/功率）
-    val slot1X = left + cw * 0.29f
-    val midX = if (state.showWattageInSlot) left + cw * 0.47f else left + cw * 0.50f
+    val slot1X = left + cw * (if (state.showWattageInSlot) 0.25f else 0.29f)
+    val midX = if (state.showWattageInSlot) left + cw * 0.475f else left + cw * 0.50f
     val slot2X = if (state.showWattageInSlot) left + cw * 0.72f else left + cw * 0.71f
 
-    when {
-        state.isAirplaneMode -> {
-            drawAirplaneGlyph(slot1X, cy, 9.2.dp.toPx(), fgColor.copy(alpha = contentAlpha))
-        }
-        state.wifiConnected -> {
-            drawWifiGlyph(
-                cx = slot1X,
-                cy = cy,
-                widthPx = 9.8.dp.toPx(),
-                color = fgColor.copy(alpha = contentAlpha),
-                level = state.wifiLevel,
-                noInternet = state.wifiNoInternet,
-            )
-        }
-        state.sims.isNotEmpty() -> {
-            drawCenteredLabel(
-                textMeasurer = textMeasurer,
-                text = state.sims[0].networkType,
-                cx = slot1X,
-                cy = cy,
-                fontSizeSp = if (state.sims[0].networkType.length >= 3) 6.6f else 7.6f,
-                color = fgColor.copy(alpha = contentAlpha),
-                weight = FontWeight.ExtraBold,
-            )
-        }
-    }
+    drawNetworkMark(
+        mark = state.networkMark,
+        cx = slot1X,
+        cy = cy,
+        wifiLevel = state.wifiLevel,
+        labelSizeDp = 7.6f,
+        color = fgColor.copy(alpha = contentAlpha),
+        textMeasurer = textMeasurer,
+        enter = markEnter,
+    )
 
     if (state.isCharging) {
         drawBoltGlyph(
@@ -530,7 +509,7 @@ private fun DrawScope.drawHaloCapsule(
         }
     val rightColor =
         if (state.isCharging || state.isPowerSave || state.isCritical) accentColor else fgColor
-    val rightFontSp =
+    val rightFontDp =
         when {
             state.showWattageInSlot -> 7.4f
             rightText.length >= 3 -> 7.2f
@@ -541,7 +520,7 @@ private fun DrawScope.drawHaloCapsule(
         text = rightText,
         cx = slot2X,
         cy = cy,
-        fontSizeSp = rightFontSp,
+        fontSizeDp = rightFontDp,
         color = rightColor.copy(alpha = contentAlpha),
         weight = FontWeight.Bold,
     )
@@ -596,58 +575,6 @@ private fun DrawScope.drawStraightDots(
     }
 }
 
-private fun DrawScope.drawWifiGlyph(
-    cx: Float,
-    cy: Float,
-    widthPx: Float,
-    color: Color,
-    level: Int,
-    noInternet: Boolean,
-) {
-    val strokeW = (widthPx * 0.135f).coerceAtLeast(1.1f)
-    val dotR = strokeW * 0.72f
-    val bottomY = cy + widthPx * 0.30f
-
-    // 底部圆点（level >= 1）
-    drawCircle(
-        color = color.copy(alpha = if (level >= 1) color.alpha else color.alpha * 0.30f),
-        radius = dotR,
-        center = Offset(cx, bottomY),
-    )
-
-    // 中弧（level >= 2）
-    val rMid = widthPx * 0.35f
-    drawArc(
-        color = color.copy(alpha = if (level >= 2) color.alpha else color.alpha * 0.30f),
-        startAngle = 225f,
-        sweepAngle = 90f,
-        useCenter = false,
-        topLeft = Offset(cx - rMid, bottomY - rMid),
-        size = Size(rMid * 2f, rMid * 2f),
-        style = Stroke(width = strokeW, cap = StrokeCap.Round),
-    )
-
-    // 外弧（level >= 3）
-    val rOut = widthPx * 0.62f
-    drawArc(
-        color = color.copy(alpha = if (level >= 3) color.alpha else color.alpha * 0.30f),
-        startAngle = 225f,
-        sweepAngle = 90f,
-        useCenter = false,
-        topLeft = Offset(cx - rOut, bottomY - rOut),
-        size = Size(rOut * 2f, rOut * 2f),
-        style = Stroke(width = strokeW, cap = StrokeCap.Round),
-    )
-
-    if (noInternet) {
-        drawCircle(
-            color = color,
-            radius = strokeW * 0.65f,
-            center = Offset(cx + widthPx * 0.44f, bottomY - strokeW * 0.3f),
-        )
-    }
-}
-
 private fun DrawScope.drawBoltGlyph(cx: Float, cy: Float, height: Float, color: Color) {
     val s = height / 10f
     val path =
@@ -661,58 +588,6 @@ private fun DrawScope.drawBoltGlyph(cx: Float, cy: Float, height: Float, color: 
             close()
         }
     drawPath(path = path, color = color)
-}
-
-private fun DrawScope.drawAirplaneGlyph(cx: Float, cy: Float, sizePx: Float, color: Color) {
-    val s = sizePx / 10f
-    val path =
-        Path().apply {
-            moveTo(cx, cy - 4.4f * s)
-            lineTo(cx + 1.0f * s, cy - 1.2f * s)
-            lineTo(cx + 4.5f * s, cy + 1.2f * s)
-            lineTo(cx + 4.5f * s, cy + 2.3f * s)
-            lineTo(cx + 1.0f * s, cy + 1.1f * s)
-            lineTo(cx + 0.8f * s, cy + 3.2f * s)
-            lineTo(cx + 2.1f * s, cy + 4.1f * s)
-            lineTo(cx + 2.1f * s, cy + 4.8f * s)
-            lineTo(cx, cy + 4.1f * s)
-            lineTo(cx - 2.1f * s, cy + 4.8f * s)
-            lineTo(cx - 2.1f * s, cy + 4.1f * s)
-            lineTo(cx - 0.8f * s, cy + 3.2f * s)
-            lineTo(cx - 1.0f * s, cy + 1.1f * s)
-            lineTo(cx - 4.5f * s, cy + 2.3f * s)
-            lineTo(cx - 4.5f * s, cy + 1.2f * s)
-            lineTo(cx - 1.0f * s, cy - 1.2f * s)
-            close()
-        }
-    drawPath(path = path, color = color)
-}
-
-private fun DrawScope.drawCenteredLabel(
-    textMeasurer: TextMeasurer,
-    text: String,
-    cx: Float,
-    cy: Float,
-    fontSizeSp: Float,
-    color: Color,
-    weight: FontWeight,
-) {
-    val layout =
-        textMeasurer.measure(
-            text = text,
-            style =
-                TextStyle(
-                    color = color,
-                    fontSize = fontSizeSp.sp,
-                    fontWeight = weight,
-                    fontFeatureSettings = "tnum",
-                ),
-            maxLines = 1,
-        )
-    drawText(
-        textLayoutResult = layout,
-        topLeft = Offset(cx - layout.size.width / 2f, cy - layout.size.height / 2f),
-    )
 }
 
 /** 参数化跑道形分段，避免依赖 PathMeasure 实现细节。 */
@@ -802,11 +677,22 @@ private fun buildContentDescription(state: DuoStatusBarState): String {
     if (state.showWattageInSlot) {
         parts.add("${state.chargingWatts}瓦")
     }
-    when {
-        state.isAirplaneMode -> parts.add("飞行模式")
-        state.wifiConnected -> parts.add("WLAN 已连接")
-        state.sims.isNotEmpty() -> parts.add(state.sims[0].networkType)
+    val mark = state.networkMark
+    when (mark.icon) {
+        DuoNetworkIcon.NONE -> Unit
+        DuoNetworkIcon.WIFI -> parts.add("WLAN 已连接")
+        DuoNetworkIcon.HOTSPOT_CLIENT -> parts.add("已连接到热点")
+        DuoNetworkIcon.HOTSPOT -> parts.add("个人热点已开启")
+        DuoNetworkIcon.AIRPLANE -> Unit
+        DuoNetworkIcon.LABEL -> parts.add(mark.label)
+        DuoNetworkIcon.BARS -> parts.add("移动网络，无数据连接")
+        DuoNetworkIcon.NO_SERVICE -> parts.add("无服务")
+        DuoNetworkIcon.SOS -> parts.add("仅限紧急呼叫")
+        DuoNetworkIcon.VPN -> Unit
     }
+    if (mark.badge == DuoNetworkBadge.NO_INTERNET) parts.add("无法上网")
+    if (state.isAirplaneMode) parts.add("飞行模式")
+    if (state.vpnEnabled) parts.add("VPN 已连接")
     return parts.joinToString("，")
 }
 
@@ -818,6 +704,8 @@ private const val RING_WIDTH_DP = 24f
 private const val CAPSULE_WIDTH_DP = 52f
 private const val WATT_CAPSULE_WIDTH_DP = 58f
 private const val MORPH_SWITCH_THRESHOLD = 0.20f
+private const val MARK_ENTER_MS = 260
+private val MARK_ENTER_EASING = CubicBezierEasing(0.22f, 1f, 0.36f, 1f)
 private const val BURN_IN_INTERVAL_MS = 60_000L
 
 private val COLOR_DARK_FG = Color(0xFFF1F2F5)

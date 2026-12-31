@@ -23,6 +23,8 @@ import android.os.BatteryManager
 import com.android.systemui.CoreStartable
 import com.android.systemui.dagger.SysUISingleton
 import com.android.systemui.dagger.qualifiers.Application
+import com.android.systemui.dagger.qualifiers.Background
+import com.android.systemui.power.domain.interactor.PowerInteractor
 import com.android.systemui.statusbar.pipeline.airplane.domain.interactor.AirplaneModeInteractor
 import com.android.systemui.statusbar.pipeline.battery.data.repository.BatteryRepository
 import com.android.systemui.statusbar.pipeline.battery.domain.interactor.BatteryInteractor
@@ -38,21 +40,23 @@ import dagger.multibindings.IntoMap
 import javax.inject.Inject
 import kotlin.math.abs
 import kotlin.math.roundToInt
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
-import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /**
- * 订阅 SystemUI 原生电量、Wi-Fi、蜂窝和飞行模式管线，
+ * 订阅 SystemUI 原生电量、Wi-Fi、蜂窝、热点、VPN 和飞行模式管线，
  * 维护 [DuoStatusBarStore.state]（默认直接启用，无需额外设置开关）。
  */
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -66,6 +70,9 @@ constructor(
     private val wifiInteractor: WifiInteractor,
     private val mobileIconsInteractor: MobileIconsInteractor,
     private val airplaneModeInteractor: AirplaneModeInteractor,
+    private val powerInteractor: PowerInteractor,
+    private val networkSource: DuoNetworkSource,
+    @Background private val bgDispatcher: CoroutineDispatcher,
 ) : CoreStartable {
 
     private data class BatterySnap(
@@ -81,16 +88,14 @@ constructor(
         val connected: Boolean,
         val level: Int,
         val noInternet: Boolean,
+        val isHotspot: Boolean,
     )
 
     private val batteryManager by lazy {
         context.getSystemService(BatteryManager::class.java)
     }
 
-    private val chargingPeekActive = MutableStateFlow(false)
     private val chargingWatts = MutableStateFlow(0)
-    private var peekJob: Job? = null
-    private var wasCharging = false
 
     override fun start() {
         val batteryFlow: Flow<BatterySnap> =
@@ -120,16 +125,21 @@ constructor(
                 )
             }
 
-        // 插电瞬间自动触发 3 秒临时拉展并采样实时功率（W），拔线立即结束
+        // 充电期间持续显示实时功率；熄屏暂停采样，亮屏立即重采，拔线清零
         scope.launch {
-            batteryInteractor.isCharging.distinctUntilChanged().collect { charging ->
-                if (charging && !wasCharging) {
-                    startChargingPeek()
-                } else if (!charging) {
-                    stopChargingPeek()
+            combine(batteryInteractor.isCharging, powerInteractor.isInteractive) {
+                    charging,
+                    interactive ->
+                    charging to interactive
                 }
-                wasCharging = charging
-            }
+                .distinctUntilChanged()
+                .collectLatest { (charging, interactive) ->
+                    if (!charging) {
+                        chargingWatts.value = 0
+                    } else if (interactive) {
+                        trackChargingWatts()
+                    }
+                }
         }
 
         val wifiFlow: Flow<WifiSnap> =
@@ -148,14 +158,24 @@ constructor(
                                         else -> 3
                                     },
                                 noInternet = model.showExclamation,
+                                isHotspot =
+                                    model.hotspotDeviceType !=
+                                        WifiNetworkModel.HotspotDeviceType.NONE,
                             )
                         is WifiNetworkModel.CarrierMerged ->
                             WifiSnap(
                                 connected = true,
                                 level = model.level.coerceIn(0, 3),
                                 noInternet = false,
+                                isHotspot = false,
                             )
-                        else -> WifiSnap(connected = false, level = 0, noInternet = false)
+                        else ->
+                            WifiSnap(
+                                connected = false,
+                                level = 0,
+                                noInternet = false,
+                                isHotspot = false,
+                            )
                     }
                 }
                 .distinctUntilChanged()
@@ -181,13 +201,10 @@ constructor(
                 }
                 .distinctUntilChanged()
 
-        val peekFlow =
-            combine(chargingPeekActive, chargingWatts) { peek, watts -> peek to watts }
-
         scope.launch {
             combine(
-                combine(batteryFlow, peekFlow, wifiFlow) { bat, peek, wifi ->
-                    Triple(bat, peek, wifi)
+                combine(batteryFlow, chargingWatts, wifiFlow) { bat, watts, wifi ->
+                    Triple(bat, watts, wifi)
                 },
                 combine(
                     simsFlow,
@@ -196,9 +213,10 @@ constructor(
                 ) { sims, airplane, dualIsland ->
                     Triple(sims, airplane, dualIsland)
                 },
-            ) { first, second ->
+                networkSource.extras,
+            ) { first, second, net ->
                 val bat = first.first
-                val peekPair = first.second
+                val watts = first.second
                 val wifi = first.third
                 val sims = second.first
                 val airplane = second.second
@@ -211,13 +229,17 @@ constructor(
                     isBatteryDefender = bat.isBatteryDefender,
                     isCritical = bat.isCritical,
                     showPercentSetting = bat.showPercentSetting,
-                    chargingWatts = peekPair.second,
-                    chargingPeekActive = peekPair.first,
+                    chargingWatts = watts,
                     wifiConnected = wifi.connected,
                     wifiLevel = wifi.level,
                     wifiNoInternet = wifi.noInternet,
                     isAirplaneMode = airplane,
                     sims = sims,
+                    wifiIsHotspot = wifi.isHotspot || net.wifiMetered,
+                    hotspotEnabled = net.hotspotEnabled,
+                    vpnEnabled = net.vpnEnabled,
+                    vpnValidated = net.vpnValidated,
+                    deviceEmergencyOnly = net.deviceEmergencyOnly,
                     dualIslandActive = dualIsland,
                 )
             }
@@ -225,58 +247,60 @@ constructor(
         }
     }
 
-    private fun startChargingPeek() {
-        peekJob?.cancel()
-        chargingPeekActive.value = true
-        chargingWatts.value = sampleChargingWatts()
-        peekJob =
-            scope.launch {
-                val endAt = System.currentTimeMillis() + CHARGING_PEEK_DURATION_MS
-                while (System.currentTimeMillis() < endAt) {
-                    delay(WATTAGE_SAMPLE_INTERVAL_MS)
-                    chargingWatts.value = sampleChargingWatts()
+    /** 充电且亮屏时持续采样。刚插上时采得密，尽快显示；之后放慢并平滑，避免数字乱跳。 */
+    private suspend fun trackChargingWatts() {
+        var smoothed = 0f
+        var samples = 0
+        while (true) {
+            val watts = withContext(bgDispatcher) { sampleChargingWatts() }
+            smoothed =
+                when {
+                    watts <= 0f -> 0f
+                    smoothed <= 0f -> watts
+                    else -> smoothed + (watts - smoothed) * WATTAGE_SMOOTHING
                 }
-                chargingPeekActive.value = false
-            }
+            chargingWatts.value = smoothed.roundToInt()
+            samples++
+            delay(
+                if (samples < FAST_SAMPLE_COUNT) FAST_SAMPLE_INTERVAL_MS else SAMPLE_INTERVAL_MS
+            )
+        }
     }
 
-    private fun stopChargingPeek() {
-        peekJob?.cancel()
-        peekJob = null
-        chargingPeekActive.value = false
-        chargingWatts.value = 0
-    }
+    /** 实际充进电池的功率（W）。充满、暂停充电或插着电仍在掉电时返回 0。 */
+    private fun sampleChargingWatts(): Float {
+        val battery =
+            try {
+                context.registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
+            } catch (_: Throwable) {
+                null
+            } ?: return 0f
+        // 系统的 isCharging 只表示插着电；电流只取绝对值，必须先排除放电，否则会把耗电当成充电功率
+        val status = battery.getIntExtra(BatteryManager.EXTRA_STATUS, -1)
+        if (status != BatteryManager.BATTERY_STATUS_CHARGING) return 0f
 
-    private fun sampleChargingWatts(): Int {
+        val voltageMv = battery.getIntExtra(BatteryManager.EXTRA_VOLTAGE, 0)
         val rawCurrent =
             try {
                 batteryManager?.getLongProperty(BatteryManager.BATTERY_PROPERTY_CURRENT_NOW) ?: 0L
             } catch (_: Throwable) {
                 0L
             }
-        val voltageMv =
-            try {
-                context
-                    .registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
-                    ?.getIntExtra(BatteryManager.EXTRA_VOLTAGE, 0) ?: 0
-            } catch (_: Throwable) {
-                0
-            }
-        if (rawCurrent == 0L || voltageMv <= 0 || rawCurrent == Long.MIN_VALUE) {
-            return 0
-        }
+        if (rawCurrent == 0L || voltageMv <= 0 || rawCurrent == Long.MIN_VALUE) return 0f
         val absCurrent = abs(rawCurrent)
         // 不同厂商内核上报电流单位可能为 µA 或 mA，按量级归一化
         val currentMa = if (absCurrent > CURRENT_UA_THRESHOLD) absCurrent / 1000f else absCurrent.toFloat()
-        return ((currentMa * voltageMv) / 1_000_000f).roundToInt().coerceIn(0, MAX_WATTS)
+        return ((currentMa * voltageMv) / 1_000_000f).coerceIn(0f, MAX_WATTS)
     }
 
     private fun MobileIconInteractor.toDuoSimFlow(activeDataSubId: Int?): Flow<DuoSimSignal> =
-        combine(signalLevelIcon, networkTypeIconGroup, isInService, isRoaming) {
-            signalModel,
-            ratModel,
-            inService,
-            roaming ->
+        combine(
+            signalLevelIcon,
+            networkTypeIconGroup,
+            isInService,
+            isEmergencyOnly,
+            isDataEnabled,
+        ) { signalModel, ratModel, inService, emergencyOnly, dataEnabled ->
             val (rawLevel, numBars) =
                 when (signalModel) {
                     is SignalIconModel.CellularTypeIconModel ->
@@ -289,15 +313,19 @@ constructor(
                 level = effectiveLevel,
                 numberOfLevels = numBars,
                 isDataActive = activeDataSubId != null && subscriptionId == activeDataSubId,
-                networkType = formatNetworkLabel(ratModel.name),
-                isRoaming = roaming,
+                // 系统没有对应图标的类型（例如未知）名称不能直接显示，否则会出现 UNK
+                networkType =
+                    if (ratModel.iconId == 0) null else formatNetworkLabel(ratModel.name),
+                inService = inService,
+                emergencyOnly = emergencyOnly,
+                dataEnabled = dataEnabled,
             )
         }
 
-    private fun formatNetworkLabel(rawName: String?): String {
-        val upper = rawName?.trim()?.uppercase().orEmpty()
+    private fun formatNetworkLabel(rawName: String): String? {
+        val upper = rawName.trim().uppercase()
         return when {
-            upper.isEmpty() -> "4G"
+            upper.isEmpty() -> null
             upper.contains("5G+") || upper.contains("5G_PLUS") -> "5G+"
             upper.contains("5GE") -> "5GE"
             upper.contains("5G") || upper.contains("NR") -> "5G"
@@ -316,10 +344,12 @@ constructor(
 
     private companion object {
         const val MAX_SIMS = 2
-        const val CHARGING_PEEK_DURATION_MS = 3_000L
-        const val WATTAGE_SAMPLE_INTERVAL_MS = 750L
+        const val FAST_SAMPLE_INTERVAL_MS = 750L
+        const val FAST_SAMPLE_COUNT = 5
+        const val SAMPLE_INTERVAL_MS = 3_000L
+        const val WATTAGE_SMOOTHING = 0.4f
         const val CURRENT_UA_THRESHOLD = 20_000L
-        const val MAX_WATTS = 240
+        const val MAX_WATTS = 240f
     }
 }
 
