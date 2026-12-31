@@ -21,6 +21,7 @@ import android.content.pm.ApplicationInfo;
 import android.content.res.ColorStateList;
 import android.content.res.Configuration;
 import android.graphics.Color;
+import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.util.TypedValue;
 import android.view.Gravity;
@@ -29,12 +30,13 @@ import android.view.ViewTreeObserver;
 import android.widget.Button;
 import android.widget.LinearLayout;
 import android.widget.Space;
+import android.widget.TextView;
 
 import java.util.ArrayList;
 import java.util.List;
 
 /**
- * 底部弹窗的按钮：把右下角的小字按钮换成一到两个等宽的大按钮，危险操作用红色。
+ * 底部弹窗的文字和按钮：标题和正文居中；把右下角的小字按钮换成一到两个等宽的大按钮，危险操作用红色。
  *
  * <p>数值来自主仓库 docs/视觉规范.md 的“按钮”和“弹窗”两节。只处理系统应用的标准弹窗，第三方应用的
  * 按钮常有自己的配色，不去改动。
@@ -50,6 +52,12 @@ final class ExtDialogButtons {
     private static final float GAP_DP = 12f;
     private static final float SIDE_DP = 20f;
     private static final float TEXT_PADDING_DP = 12f;
+    private static final float TITLE_SP = 19f;
+    private static final int TITLE_WEIGHT = 600;
+    private static final float MESSAGE_SP = 15f;
+    private static final float MESSAGE_LINE_SP = 23f;
+    /** 正文超过这个行数时保持左对齐，长段文字居中不好读。 */
+    private static final int MAX_CENTERED_LINES = 4;
 
     /** 以这些词开头的确认按钮视为无法恢复的操作。 */
     private static final String[] DANGER_WORDS = {
@@ -75,9 +83,48 @@ final class ExtDialogButtons {
                     observer.removeOnPreDrawListener(this);
                 }
                 // 改过之后跳过这一帧，按新的大小重新布局再画
-                return !style(context, decor, dialogWidth);
+                final boolean textChanged = styleText(context, decor);
+                return !(style(context, decor, dialogWidth) || textChanged);
             }
         });
+    }
+
+    /** 标题居中 19 sp、正文居中 15 sp。标题旁边有图标时只改字号，不居中。 */
+    private static boolean styleText(Context context, View decor) {
+        boolean changed = false;
+        final View title =
+                findByName(context, decor, com.android.internal.R.id.alertTitle, "alertTitle");
+        if (title instanceof TextView && title.getVisibility() == View.VISIBLE) {
+            final TextView view = (TextView) title;
+            view.setTextSize(TypedValue.COMPLEX_UNIT_SP, TITLE_SP);
+            view.setTypeface(Typeface.create(view.getTypeface(), TITLE_WEIGHT, false));
+            final View icon = findByName(context, decor, com.android.internal.R.id.icon, "icon");
+            if (icon == null || icon.getVisibility() != View.VISIBLE) {
+                view.setTextAlignment(View.TEXT_ALIGNMENT_CENTER);
+            }
+            changed = true;
+        }
+        final View message = decor.findViewById(android.R.id.message);
+        if (message instanceof TextView && message.getVisibility() == View.VISIBLE) {
+            final TextView view = (TextView) message;
+            view.setTextSize(TypedValue.COMPLEX_UNIT_SP, MESSAGE_SP);
+            view.setLineHeight(TypedValue.COMPLEX_UNIT_SP, MESSAGE_LINE_SP);
+            if (view.getLineCount() <= MAX_CENTERED_LINES) {
+                view.setTextAlignment(View.TEXT_ALIGNMENT_CENTER);
+            }
+            changed = true;
+        }
+        return changed;
+    }
+
+    /** AndroidX 的弹窗把布局编进应用，编号是应用自己的，要按名字找。 */
+    private static View findByName(Context context, View decor, int systemId, String name) {
+        final View view = decor.findViewById(systemId);
+        if (view != null) {
+            return view;
+        }
+        final int id = context.getResources().getIdentifier(name, "id", context.getPackageName());
+        return id != 0 ? decor.findViewById(id) : null;
     }
 
     private static boolean style(Context context, View decor, int dialogWidth) {
