@@ -23,6 +23,7 @@ import com.android.systemui.biometrics.domain.interactor.UdfpsOverlayInteractor
 import com.android.systemui.common.ui.domain.interactor.ConfigurationInteractor
 import com.android.systemui.dagger.SysUISingleton
 import com.android.systemui.deviceentry.domain.interactor.DeviceEntryUdfpsInteractor
+import com.android.systemui.ext.lockscreen.LockscreenPalette
 import com.android.systemui.keyguard.domain.interactor.KeyguardTransitionInteractor
 import com.android.systemui.keyguard.shared.model.KeyguardState
 import com.android.systemui.keyguard.ui.view.DeviceEntryIconView
@@ -38,6 +39,7 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.merge
 import kotlinx.coroutines.flow.onStart
 
 /** Models the UI state for the device entry icon foreground view (displayed icon). */
@@ -63,7 +65,7 @@ constructor(
 
     private fun getColor(usingBackgroundProtection: Boolean): Int {
         return if (usingBackgroundProtection) {
-            Utils.getColorAttrDefaultColor(context, android.R.attr.textColorPrimary)
+            LockscreenPalette.sensorIcon()
         } else {
             Utils.getColorAttrDefaultColor(context, R.attr.wallpaperTextColorAccent)
         }
@@ -83,11 +85,14 @@ constructor(
         useAodIconVariant
             .flatMapLatest { useAodVariant ->
                 if (useAodVariant) {
-                    flowOf(android.graphics.Color.WHITE)
+                    flowOf(LockscreenPalette.sensorIconAod())
                 } else {
                     deviceEntryIconViewModel.useBackgroundProtection.flatMapLatest { useBgProtection
                         ->
-                        configurationInteractor.onAnyConfigurationChange
+                        merge(
+                                configurationInteractor.onAnyConfigurationChange,
+                                LockscreenPalette.changes,
+                            )
                             .map { getColor(useBgProtection) }
                             .onStart { emit(getColor(useBgProtection)) }
                     }

@@ -77,7 +77,8 @@ constructor(
     private val sceneInteractor: Lazy<SceneInteractor>,
 ) {
     val color: Flow<Int> =
-        deviceEntryIconViewModel.useBackgroundProtection.flatMapLatest { useBackground ->
+        // ext：指纹下面不要圆形底，始终透明
+        flowOf(false).flatMapLatest { useBackground ->
             if (useBackground) {
                 if (!enableLockscreenBlur()) {
                     configurationInteractor.onAnyConfigurationChange
