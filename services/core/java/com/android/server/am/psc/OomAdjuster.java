@@ -2180,6 +2180,9 @@ public abstract class OomAdjuster {
 
     // Grant PROCESS_CAPABILITY_IMPLICIT_CPU_TIME to processes based on oom adj score.
     protected int getImplicitCpuCapability(ProcessRecordInternal app, @OomAdjust int adj) {
+        if (com.android.server.am.TombstoneController.dropsIdleCpuTime(app, adj)) {
+            return 0;
+        }
         if (adj < mOomConstants.mFreezerCutoffAdj
                 || app.getMaxAdj() < mOomConstants.mFreezerCutoffAdj) {
             app.addCurImplicitCpuTimeReasons(IMPLICIT_CPU_TIME_REASON_OTHER);

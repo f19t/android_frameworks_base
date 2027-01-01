@@ -27,18 +27,18 @@ interface ITombstoneManager {
     boolean isActive();
     void setActive(boolean active);
 
-    /** 是否拦截非前台应用对严格档应用的链式启动。 */
+    /** 是否拦截用户安装的应用在后台唤醒“退出即冻结”的应用。 */
     boolean isChainBlockEnabled();
     void setChainBlockEnabled(boolean enabled);
 
-    /** 严格档应用进入缓存后的宽限秒数。0 = 跟随系统原生时间，其余为 10–300，且不会短于原生时间。 */
+    /** “退出即冻结”的应用在退出后多少秒冻结。0 = 立刻，其余为 10–300。 */
     int getStrictDelaySeconds();
     void setStrictDelaySeconds(int seconds);
 
-    /** 返回已配置非默认档位或产生过拦截计数的应用列表。 */
+    /** 返回所有默认“退出即冻结”的应用，以及改过档位、内存保留或有拦截计数的应用。 */
     List<TombstoneApp> getApps();
 
-    /** 设置应用档位（设为 TIER_DEFAULT 会移除规则）。 */
+    /** 设置应用档位。TIER_AUTO 清除用户的选择，恢复默认档位。 */
     void setAppTier(String packageName, int userId, int tier);
 
     /** 清空链式启动拦截计数。 */

@@ -25,12 +25,17 @@ parcelable TombstoneApp {
     const int TIER_UNRESTRICTED = 0;
     /** 跟随系统原生冻结行为。 */
     const int TIER_DEFAULT = 1;
-    /** 严格档：限制后台关联唤醒，保留平台 CPU 资格检查。 */
+    /** 退出即冻结：离开应用后立刻冻结，并限制其他后台应用唤醒。用户安装的应用默认为这一档。 */
     const int TIER_STRICT = 2;
+    /** 只用于设置：清除用户的选择，恢复该应用的默认档位。 */
+    const int TIER_AUTO = -1;
 
     String packageName;
     int userId;
+    /** 实际生效的档位，不会是 TIER_AUTO。 */
     int tier;
+    /** 与该应用的默认档位不同，包括自动降级。 */
+    boolean custom;
     int blockedCount;
 
     const int MEMORY_DEFAULT = 0;
