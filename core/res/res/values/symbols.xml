@@ -6627,4 +6627,6 @@
   <!-- Disable the Video Capability over IWLAN when Wi-Fi Calling is turned off  -->
   <java-symbol type="bool" name="config_disable_video_capability_when_wfc_off" />
   <java-symbol type="string" name="config_ext_push_xmsf_cert_sha256" />
+  <java-symbol type="id" name="notification_headerless_view_row" />
+  <java-symbol type="dimen" name="notification_2025_icon_circle_size" />
   </resources>
