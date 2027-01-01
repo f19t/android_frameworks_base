@@ -1360,7 +1360,7 @@ public class CachedAppOptimizer {
     @GuardedBy({"mAm", "mProcLock"})
     void freezeAppAsyncLSP(ProcessRecord app) {
         freezeAppAsyncLSP(app, updateEarliestFreezableTime(app,
-                TombstoneController.freezeDelay(app.uid, mFreezerDebounceTimeout)));
+                TombstoneController.freezeDelay(app, mFreezerDebounceTimeout)));
     }
 
     @GuardedBy({"mAm", "mProcLock"})
@@ -2532,7 +2532,7 @@ public class CachedAppOptimizer {
                     return;
                 }
                 opt.setPendingFreeze(false);
-                if (!opt.isFreezeSticky() && TombstoneController.shouldRecheck(proc.uid)
+                if (!opt.isFreezeSticky() && TombstoneController.shouldRecheck(proc)
                         && !OomAdjuster.getFreezePolicy(proc)) {
                     reportProcessFreezableChangedLocked(proc);
                     return;
