@@ -47,6 +47,7 @@ import com.android.internal.jank.InteractionJankMonitor.Configuration;
 import com.android.systemui.Flags;
 import com.android.systemui.Gefingerpoken;
 import com.android.systemui.common.shared.colors.SurfaceEffectColors;
+import com.android.systemui.ext.lockscreen.LockscreenPalette;
 import com.android.systemui.ext.notification.NotificationStyle;
 import com.android.systemui.res.R;
 import com.android.systemui.shade.TouchLogger;
@@ -356,6 +357,8 @@ public abstract class ActivatableNotificationView extends ExpandableOutlineView 
     }
 
     protected void setBackgroundTintColor(int color) {
+        // ext：横幅、省电模式等也会改变是否模糊，它们都会重新设置底色
+        mBackgroundNormal.setBlurBackgroundEnabled(usesBlurredBackground());
         if (color != mCurrentBackgroundTint) {
             mCurrentBackgroundTint = color;
             if (notificationBackgroundTintOptimization() && color == mNormalColor
@@ -384,10 +387,14 @@ public abstract class ActivatableNotificationView extends ExpandableOutlineView 
     }
 
     protected boolean usesBlurredBackground() {
-        return usesTransparentBackground() && lockscreenBlurForNotifications();
+        // ext：只在锁屏上单独模糊每张卡片，通知面板本身已经模糊过
+        return mOnKeyguard && usesTransparentBackground();
     }
 
     protected boolean usesTransparentBackground() {
+        if (mOnKeyguard) {
+            return LockscreenPalette.isBlurAvailable();
+        }
         return mIsBlurSupported && notificationRowTransparency()
                 && (!mOnKeyguard || lockscreenBlurForNotifications());
     }
@@ -779,6 +786,9 @@ public abstract class ActivatableNotificationView extends ExpandableOutlineView 
         if (withTint && mBgTint != NO_COLOR) {
             return mBgTint;
         } else {
+            if (mOnKeyguard && usesTransparentBackground()) {
+                return LockscreenPalette.card(mContext);
+            }
             if (Flags.notificationRowTransparency() || NotificationStyle.getEnabled()) {
                 return usesTransparentBackground() ? mNormalColor : mOpaqueColor;
             } else {
@@ -895,9 +905,7 @@ public abstract class ActivatableNotificationView extends ExpandableOutlineView 
         }
         mOnKeyguard = onKeyguard;
         mBackgroundNormal.setOnKeyguard(mOnKeyguard);
-        if (notificationRowTransparency()) {
-            updateBackgroundTint();
-        }
+        updateBackgroundTint();
     }
 
     /**
