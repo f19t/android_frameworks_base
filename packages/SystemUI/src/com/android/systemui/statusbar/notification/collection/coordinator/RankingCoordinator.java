@@ -53,7 +53,6 @@ import javax.inject.Inject;
  */
 @CoordinatorScope
 public class RankingCoordinator implements Coordinator {
-    public static final boolean SHOW_ALL_SECTIONS = false;
     private final StatusBarStateController mStatusBarStateController;
     private final HighPriorityProvider mHighPriorityProvider;
     private final NodeController mSilentNodeController;
@@ -88,6 +87,7 @@ public class RankingCoordinator implements Coordinator {
 
     @Override
     public void attach(NotifPipeline pipeline) {
+        com.android.systemui.ext.notification.ShadeOrganizer.attach(pipeline, mStatusBarStateController);
         mStatusBarStateController.addCallback(mStatusBarStateCallback);
 
         pipeline.addPreGroupFilter(mSuspendedFilter);
@@ -118,17 +118,14 @@ public class RankingCoordinator implements Coordinator {
             if (BundleUtil.Companion.isClassified(entry)) {
                 return false;
             }
-            return mHighPriorityProvider.isHighPriority(entry);
+            return !com.android.systemui.ext.notification.ShadeOrganizer.isOther(entry)
+                    && mHighPriorityProvider.isHighPriority(entry);
         }
 
         @Nullable
         @Override
         public NodeController getHeaderNodeController() {
-            // TODO: remove SHOW_ALL_SECTIONS, this redundant method, and mAlertingHeaderController
-            if (SHOW_ALL_SECTIONS) {
-                return mAlertingHeaderController;
-            }
-            return null;
+            return mAlertingHeaderController;
         }
     };
 

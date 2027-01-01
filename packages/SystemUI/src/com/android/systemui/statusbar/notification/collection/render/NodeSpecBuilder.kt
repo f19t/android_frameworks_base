@@ -18,6 +18,10 @@ package com.android.systemui.statusbar.notification.collection.render
 
 import android.app.Notification
 import com.android.app.tracing.traceSection
+import com.android.systemui.ext.notification.ConversationStacks
+import com.android.systemui.statusbar.notification.stack.BUCKET_ALERTING
+import com.android.systemui.statusbar.notification.stack.BUCKET_PEOPLE
+import com.android.systemui.statusbar.notification.stack.BUCKET_PRIORITY_PEOPLE
 import com.android.systemui.statusbar.notification.Bundles
 import com.android.systemui.statusbar.notification.NotificationSectionsFeatureManager
 import com.android.systemui.statusbar.notification.OnboardingAffordanceManager
@@ -49,6 +53,7 @@ class NodeSpecBuilder(
     @Bundles private val bundleOnboardingAffordanceManager: OnboardingAffordanceManager,
     @Summarization private val summaryOnboardingAffordanceManager: OnboardingAffordanceManager,
 ) {
+    private val stacks = ConversationStacks()
     private var lastSections = setOf<NotifSection?>()
 
     fun buildNodeSpec(rootController: NodeController, notifList: List<PipelineEntry>): NodeSpec =
@@ -70,7 +75,7 @@ class NodeSpecBuilder(
             var seenBundle = false
             var seenMessage = false
 
-            for (entry in notifList) {
+            for (entry in stacks.arrange(notifList, showHeaders)) {
                 val section = entry.section!!
                 if (prevSections.contains(section)) {
                     throw java.lang.RuntimeException("Section ${section.label} has been duplicated")
@@ -78,8 +83,12 @@ class NodeSpecBuilder(
 
                 // If this notif begins a new section, first add the section's header view
                 if (section != currentSection) {
+                    val lightTitle = section.bucket == BUCKET_PEOPLE ||
+                        section.bucket == BUCKET_PRIORITY_PEOPLE || section.bucket == BUCKET_ALERTING
                     if (
-                        section.headerController != currentSection?.headerController && showHeaders
+                        section.headerController != currentSection?.headerController && showHeaders &&
+                            (!lightTitle || stacks.showTitles ||
+                                section.sectioner === com.android.systemui.ext.notification.ShadeOrganizer.other)
                     ) {
                         section.headerController?.let { headerController ->
                             root.children.add(NodeSpecImpl(root, headerController))

@@ -963,6 +963,8 @@ constructor(
                 isGoingToShowHunNoRetract(entry)
         }
 
+    val otherHeader get() = mIncomingHeaderController
+
     val sectioner =
         object : NotifSectioner("HeadsUp", BUCKET_HEADS_UP) {
             override fun isInSection(entry: PipelineEntry): Boolean {
@@ -983,10 +985,6 @@ constructor(
                 }
             }
 
-            override fun getHeaderNodeController(): NodeController? =
-                // TODO: remove SHOW_ALL_SECTIONS, this redundant method, and
-                // mIncomingHeaderController
-                if (RankingCoordinator.SHOW_ALL_SECTIONS) mIncomingHeaderController else null
         }
 
     private val mOnHeadsUpChangedListener =

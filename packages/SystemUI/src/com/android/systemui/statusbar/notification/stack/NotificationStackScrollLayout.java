@@ -97,6 +97,7 @@ import com.android.systemui.Dependency;
 import com.android.systemui.Dumpable;
 import com.android.systemui.ExpandHelper;
 import com.android.systemui.notifications.ui.YSpace;
+import com.android.systemui.ext.notification.ConversationStacks;
 import com.android.systemui.res.R;
 import com.android.systemui.scene.shared.flag.SceneContainerFlag;
 import com.android.systemui.shade.QSHeaderBoundsProvider;
@@ -109,6 +110,7 @@ import com.android.systemui.statusbar.notification.LaunchAnimationParameters;
 import com.android.systemui.statusbar.notification.NotificationTransitionAnimatorController;
 import com.android.systemui.statusbar.notification.NotificationUtils;
 import com.android.systemui.statusbar.notification.PhysicsPropertyAnimator;
+import com.android.systemui.statusbar.notification.collection.EntryAdapter;
 import com.android.systemui.statusbar.notification.collection.NotificationEntry;
 import com.android.systemui.statusbar.notification.collection.render.GroupExpansionManager;
 import com.android.systemui.statusbar.notification.collection.render.GroupMembershipManager;
@@ -1254,7 +1256,11 @@ public class NotificationStackScrollLayout
 
     private void requestAnimationOnViewResize(ExpandableNotificationRow row) {
         if (mAnimationsEnabled && (mIsExpanded || row != null && row.isPinned())) {
-            mNeedViewResizeAnimation = true;
+            if (ConversationStacks.isLeader(row) && mExpandedGroupView == null) {
+                mExpandedGroupView = row;
+            } else {
+                mNeedViewResizeAnimation = true;
+            }
             mNeedsAnimation = true;
         }
     }
@@ -5034,6 +5040,8 @@ public class NotificationStackScrollLayout
                 }
                 resetChildAlpha();
             } else {
+                com.android.systemui.ext.notification.SilentSectionCollapse.resetOnShadeClosed();
+                com.android.systemui.ext.notification.ShadeClear.finishOnClose();
                 mGroupExpansionManager.collapseGroups();
                 if (!NsslTouchDispatchFix.isEnabled()) {
                     mExpandHelper.cancelImmediately();
@@ -5529,6 +5537,7 @@ public class NotificationStackScrollLayout
     /** 静音通知折叠卡片点击切换时触发列表动画与重新排版。 */
     public void onExtSilentCollapseChanged() {
         requestAnimateEverything();
+        requestLayout();
         requestChildrenUpdate();
     }
 
@@ -6252,8 +6261,7 @@ public class NotificationStackScrollLayout
             final View view = getChildAt(i);
 
             if (view instanceof SectionHeaderView) {
-                // The only SectionHeaderView we have is the silent section header.
-                if (hideSilentSection) {
+                if (hideSilentSection && Boolean.TRUE.equals(view.getTag(R.id.ext_silent_header_tag))) {
                     viewsToHide.add(view);
                 }
             }
@@ -6289,9 +6297,9 @@ public class NotificationStackScrollLayout
                 viewsToRemove.add(parent);
             }
             List<ExpandableNotificationRow> children = parent.getAttachedChildren();
-            if (isVisibleOrIsVisibleInShelf(parent) && children != null) {
+            if (children != null) {
                 for (ExpandableNotificationRow child : children) {
-                    if (includeChildInClearAll(parent, selection)) {
+                    if (includeChildInClearAll(child, selection)) {
                         viewsToRemove.add(child);
                     }
                 }
@@ -6317,19 +6325,27 @@ public class NotificationStackScrollLayout
      */
     void clearNotifications(@SelectedRows int selection, boolean closeShade,
             boolean hideSilentSection) {
-        // Animate-swipe all dismissable notifications, then animate the shade closed
-        final ArrayList<View> viewsToAnimateAway = getVisibleViewsToAnimateAway(selection,
-                hideSilentSection);
         final ArrayList<ExpandableNotificationRow> rowsToDismissInBackend =
                 getRowsToDismissInBackend(selection);
         if (mClearAllListener != null) {
             mClearAllListener.onClearAll(selection);
         }
+        if (mController != null && isAttachedToWindow() && !mAmbientState.isOnKeyguard()
+                && !mController.isInLockedDownShade()) {
+            com.android.systemui.ext.notification.ShadeClear.stage(
+                    this, rowsToDismissInBackend, mController::dismissConfirmedEntries);
+            return;
+        }
+        final ArrayList<View> viewsToAnimateAway = getVisibleViewsToAnimateAway(selection,
+                hideSilentSection);
+        final Runnable complete = com.android.systemui.ext.notification.ShadeClear.afterAnimation(
+                rowsToDismissInBackend,
+                () -> onClearAllAnimationsEnd(rowsToDismissInBackend, selection));
         final Consumer<Boolean> dismissInBackend = (cancelled) -> {
             if (cancelled) {
-                post(() -> onClearAllAnimationsEnd(rowsToDismissInBackend, selection));
+                post(complete);
             } else {
-                onClearAllAnimationsEnd(rowsToDismissInBackend, selection);
+                complete.run();
             }
         };
         if (viewsToAnimateAway.isEmpty()) {
@@ -6362,7 +6378,11 @@ public class NotificationStackScrollLayout
     private boolean includeChildInClearAll(
             ExpandableNotificationRow row,
             @SelectedRows int selection) {
-        return canChildBeCleared(row) && matchesSelection(row, selection);
+        if (!canChildBeCleared(row) || !matchesSelection(row, selection)) return false;
+        EntryAdapter adapter = row.getEntryAdapter();
+        return adapter != null && !adapter.isBubble() && adapter.getSbn() != null
+                && !adapter.getSbn().isOngoing()
+                && !com.android.systemui.ext.notification.ShadeOrganizer.isPinned(adapter.getKey());
     }
 
     /**

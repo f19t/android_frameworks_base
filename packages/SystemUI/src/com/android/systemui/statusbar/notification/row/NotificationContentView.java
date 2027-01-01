@@ -48,6 +48,7 @@ import com.android.internal.annotations.VisibleForTesting;
 import com.android.internal.logging.UiEventLogger;
 import com.android.internal.statusbar.IStatusBarService;
 import com.android.systemui.plugins.statusbar.NotificationMenuRowPlugin;
+import com.android.systemui.ext.notification.ConversationStacks;
 import com.android.systemui.res.R;
 import com.android.systemui.statusbar.RemoteInputController;
 import com.android.systemui.statusbar.SmartReplyController;
@@ -1884,17 +1885,24 @@ public class NotificationContentView extends FrameLayout implements Notification
                 expandable = false;
             }
         }
-        boolean requestLayout = duringLayout && mIsContentExpandable != expandable;
+        boolean privateLayout = mContainingNotification != null
+                && this == mContainingNotification.getPrivateLayout();
+        boolean thread = privateLayout && ConversationStacks.isLeader(mContainingNotification);
+        boolean requestLayout = duringLayout && mIsContentExpandable != (expandable || thread);
         if (mExpandedChild != null) {
-            mExpandedWrapper.updateExpandability(expandable, mExpandClickListener, requestLayout);
+            mExpandedWrapper.updateExpandability(expandable || thread, mExpandClickListener, requestLayout);
         }
         if (mContractedChild != null) {
-            mContractedWrapper.updateExpandability(expandable, mExpandClickListener, requestLayout);
+            mContractedWrapper.updateExpandability(expandable || thread, mExpandClickListener, requestLayout);
         }
         if (mHeadsUpChild != null) {
             mHeadsUpWrapper.updateExpandability(expandable,  mExpandClickListener, requestLayout);
         }
-        mIsContentExpandable = expandable;
+        if (privateLayout) {
+            ConversationStacks.bindButton(mContainingNotification, mContractedWrapper);
+            ConversationStacks.bindButton(mContainingNotification, mExpandedWrapper);
+        }
+        mIsContentExpandable = expandable || thread;
     }
 
     /**

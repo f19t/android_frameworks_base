@@ -34,10 +34,10 @@ import com.android.systemui.statusbar.notification.stack.SectionHeaderView
  */
 object NotificationMotionStyle {
     private const val MAX_STAGGER_CARDS = 6
-    private const val STAGGER_STEP = 0.055f
+    private const val STAGGER_STEP = 0.042f
     private const val BASE_OFFSET_DP = 16f
     private const val OFFSET_STEP_DP = 5f
-    private const val MIN_SCALE = 0.94f
+    private const val MIN_SCALE = 0.965f
 
     @JvmStatic
     fun applyPullDownStagger(
@@ -90,14 +90,16 @@ object NotificationMotionStyle {
             val inv = 1f - local
             val eased = 1f - inv * inv * inv
             val offsetY = -(1f - eased) * (BASE_OFFSET_DP + cardIndex * OFFSET_STEP_DP) * density
-            val scale = MIN_SCALE + (1f - MIN_SCALE) * eased
+            // 标题跟随下一张卡片，自己不占一个延迟档，也不缩放文字。
+            val label = view is SectionHeaderView
+            val scale = if (label) 1f else MIN_SCALE + (1f - MIN_SCALE) * eased
 
             viewState.setYTranslation(viewState.getYTranslation() + offsetY, "ext_pull_stagger")
             viewState.scaleX = scale
             viewState.scaleY = scale
             view.setTag(R.id.ext_pull_stagger_scaled, true)
             viewState.setAlpha((viewState.getAlpha() * eased).coerceIn(0f, 1f), "ext_pull_stagger")
-            cardIndex++
+            if (!label) cardIndex++
         }
     }
 

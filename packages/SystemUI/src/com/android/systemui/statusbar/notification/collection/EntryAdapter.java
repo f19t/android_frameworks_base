@@ -178,6 +178,8 @@ public interface EntryAdapter {
 
     int getSectionBucket();
 
+    default boolean isInOtherSection() { return false; }
+
     int getLoggingBucket();
 
     boolean isAmbient();

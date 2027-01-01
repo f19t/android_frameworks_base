@@ -283,6 +283,9 @@ public class NotificationTemplateViewWrapper extends NotificationHeaderViewWrapp
         if (row.getHeaderVisibleAmount() != DEFAULT_HEADER_VISIBLE_AMOUNT) {
             setHeaderVisibleAmount(row.getHeaderVisibleAmount());
         }
+        if (this instanceof NotificationDecoratedCustomViewWrapper
+                || NotificationDecoratedCustomViewWrapper.hasCustomView(mView)) return;
+        com.android.systemui.ext.notification.ShadeTemplate.apply(mView);
         com.android.systemui.ext.notification.NotificationContentStyle.applyTemplate(
                 row, mActionsContainer, mActions, mProgressBar);
     }

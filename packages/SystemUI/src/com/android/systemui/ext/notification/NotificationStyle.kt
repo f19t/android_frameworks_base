@@ -34,8 +34,6 @@ import com.android.systemui.dagger.qualifiers.Background
 import com.android.systemui.ext.ExtFeatureSettings
 import com.android.systemui.ext.splitshade.SplitShade
 import com.android.systemui.ext.ui.ExtColors
-import com.android.systemui.res.R
-import com.android.systemui.statusbar.policy.ConfigurationController
 import dagger.Binds
 import dagger.Module
 import dagger.multibindings.ClassKey
@@ -43,10 +41,8 @@ import dagger.multibindings.IntoMap
 import javax.inject.Inject
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 
 /**
  * 通知卡片和面板的颜色。数值来自主仓库 docs/视觉规范.md。
@@ -54,15 +50,10 @@ import kotlinx.coroutines.withContext
  * 系统在主题变化时重新读取这些颜色，所以不需要自己刷新界面。
  */
 object NotificationStyle {
-    const val KEY = "ext_notification_style"
-    private const val SPLIT_SHADE_KEY = "ext_split_shade"
+    // 通知中心为系统默认界面。保留 Java 调用方共用的只读入口。
+    @JvmStatic val enabled: Boolean get() = true
 
-    @JvmStatic
-    @Volatile
-    var enabled = false
-        internal set
-
-    /** 同时开启通知样式与分离模式时，启用与控制中心对齐的统一顶部栏。 */
+    /** 分离模式下启用与控制中心对齐的统一顶部栏。 */
     @JvmStatic
     @Volatile
     var showUnifiedHeader = false
@@ -72,7 +63,7 @@ object NotificationStyle {
 
     internal var showUnifiedHeaderState by mutableStateOf(false)
 
-    internal const val SPLIT_SHADE_SETTING_KEY = SPLIT_SHADE_KEY
+    internal const val SPLIT_SHADE_SETTING_KEY = "ext_split_shade"
 
     /** 盖在模糊面板上的卡片，半透明。 */
     @JvmStatic fun cardColor(context: Context): Int = colors(context).glass.toArgb()
@@ -142,48 +133,39 @@ object NotificationStyle {
     private const val DARK_SHADOW = 0x8C000000.toInt()
 }
 
-/**
- * 读取开关，并替换通知的圆角和间距。
- *
- * 圆角和间距在系统里有十几处读取，逐处修改很难维护，所以用运行时资源覆盖层：SystemUI 给自己注册
- * 一个覆盖层，打开开关时启用，关闭时停用。换壁纸时更新系统配色用的是同一种办法。
- */
+/** 启动时应用圆角与间距。分离面板仍由独立的设置控制。 */
 @SysUISingleton
 class NotificationStyleStartable
 @Inject
 constructor(
-    @Application private val context: Context,
     @Application private val scope: CoroutineScope,
     @Background private val backgroundDispatcher: CoroutineDispatcher,
+    @Application private val context: Context,
     private val overlayManager: OverlayManager,
-    private val configurationController: ConfigurationController,
     private val settings: ExtFeatureSettings,
 ) : CoreStartable {
     override fun start() {
-        // 设置 App 靠这个资源判断系统是否包含新样式，在这里引用一次，避免编译时当作无用资源删掉
-        if (!context.resources.getBoolean(R.bool.config_ext_notification_style)) return
+        ShadeActions.worker = java.util.concurrent.Executor { task ->
+            scope.launch(backgroundDispatcher) { task.run() }
+        }
+        scope.launch(backgroundDispatcher) {
+            val prefs = context.createDeviceProtectedStorageContext()
+                .getSharedPreferences("notification_channels", Context.MODE_PRIVATE)
+            prefs.all // Complete the initial disk read on the background dispatcher.
+            scope.launch { ShadeOrganizer.load(prefs) }
+            ensureOverlay()
+        }
         scope.launch {
-            combine(
-                    settings.isEnabled(NotificationStyle.KEY),
-                    settings.isEnabled(NotificationStyle.SPLIT_SHADE_SETTING_KEY),
-                ) { styleEnabled, splitShadeEnabled ->
-                    styleEnabled to splitShadeEnabled
-                }
+            settings.isEnabled(NotificationStyle.SPLIT_SHADE_SETTING_KEY)
                 .distinctUntilChanged()
-                .collect { (enabled, splitShadeEnabled) ->
-                    val changed = NotificationStyle.enabled != enabled
-                    NotificationStyle.enabled = enabled
-                    val showHeader = enabled && splitShadeEnabled
-                    NotificationStyle.showUnifiedHeader = showHeader
-                    NotificationStyle.showUnifiedHeaderState = showHeader
-                    withContext(backgroundDispatcher) { setOverlayEnabled(enabled) }
-                    // 覆盖层没有变化时系统不会通知，例如开机时它已经启用
-                    if (changed) configurationController.notifyThemeChanged()
+                .collect { split ->
+                    NotificationStyle.showUnifiedHeader = split
+                    NotificationStyle.showUnifiedHeaderState = split
                 }
         }
     }
 
-    private fun setOverlayEnabled(enabled: Boolean) {
+    private fun ensureOverlay() {
         try {
             val overlay = NotificationOverlay.create()
             // SystemUI 只在系统用户里运行
@@ -195,9 +177,9 @@ constructor(
             val current = existing[overlay.identifier]
             val transaction = OverlayManagerTransaction.Builder()
             outdated.forEach { transaction.unregisterFabricatedOverlay(it) }
-            if ((current == true) != enabled) {
+            if (current != true) {
                 if (current == null) transaction.registerFabricatedOverlay(overlay)
-                transaction.setEnabled(overlay.identifier, enabled, UserHandle.USER_SYSTEM)
+                transaction.setEnabled(overlay.identifier, true, UserHandle.USER_SYSTEM)
             } else if (outdated.isEmpty()) {
                 return
             }

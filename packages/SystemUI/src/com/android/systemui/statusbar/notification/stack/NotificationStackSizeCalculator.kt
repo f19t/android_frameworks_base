@@ -22,6 +22,8 @@ import android.view.View.GONE
 import androidx.annotation.VisibleForTesting
 import com.android.systemui.dagger.SysUISingleton
 import com.android.systemui.dagger.qualifiers.Application
+import com.android.systemui.ext.notification.ConversationStacks
+import com.android.systemui.ext.notification.SilentSectionCollapse
 import com.android.systemui.media.controls.domain.pipeline.MediaDataManager
 import com.android.systemui.res.R
 import com.android.systemui.scene.shared.flag.SceneContainerFlag
@@ -544,8 +546,24 @@ constructor(
         return stack.calculateGapHeight(previous, current, currentIndex) + dividerHeight
     }
 
-    private fun NotificationStackScrollLayout.showableChildren() =
-        this.childrenSequence.filter { it.isShowable(onLockscreen()) }
+    private fun NotificationStackScrollLayout.showableChildren(): Sequence<ExpandableView> {
+        val locked = onLockscreen()
+        if (locked) return childrenSequence.filter { it.isShowable(true) }
+
+        // Match StackScrollAlgorithm: never subtract rows without an attached fold control.
+        var hasOther = false
+        var hasSilent = false
+        for (i in 0 until childCount) {
+            val header = getChildAt(i) as? SectionHeaderView ?: continue
+            if (header.visibility == GONE) continue
+            if (header.getTag(R.id.ext_other_header) == true) hasOther = true
+            if (header.getTag(R.id.ext_silent_header_tag) == true) hasSilent = true
+        }
+        return childrenSequence.filter {
+            it.isShowable(false) && !ConversationStacks.isHidden(it) &&
+                !SilentSectionCollapse.hidden(it, hasOther, hasSilent)
+        }
+    }
 
     /**
      * Can a view be shown on the lockscreen when calculating the number of allowed notifications to

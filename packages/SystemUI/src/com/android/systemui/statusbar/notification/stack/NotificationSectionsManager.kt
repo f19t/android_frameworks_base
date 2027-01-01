@@ -125,7 +125,11 @@ internal constructor(
         )
         alertingHeaderController.reinflateView(parent)
         peopleHeaderController.reinflateView(parent)
+        peopleHeaderView?.setLightSectionTitle(com.android.systemui.res.R.string.ext_notif_people)
+        alertingHeaderView?.setLightSectionTitle(com.android.systemui.res.R.string.ext_notif_alerts)
         incomingHeaderController.reinflateView(parent)
+        incomingHeaderView?.setHeaderText(com.android.systemui.res.R.string.ext_other_title)
+        incomingHeaderView?.setTag(com.android.systemui.res.R.id.ext_other_header, true)
         mediaContainerController.reinflateView(parent)
         if (!SceneContainerFlag.isEnabled) {
             keyguardMediaController.attachSinglePaneContainer(mediaControlsView)
@@ -154,7 +158,7 @@ internal constructor(
     private fun getBucket(view: View?): Int? =
         when {
             view === silentHeaderView -> BUCKET_SILENT
-            view === incomingHeaderView -> BUCKET_HEADS_UP
+            view === incomingHeaderView -> BUCKET_ALERTING
             view === mediaControlsView -> BUCKET_MEDIA_CONTROLS
             view === peopleHeaderView -> BUCKET_PEOPLE
             view === alertingHeaderView -> BUCKET_ALERTING

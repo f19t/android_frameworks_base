@@ -514,7 +514,8 @@ public class StackStateAnimator {
                     };
                 }
                 changingView.performRemoveAnimation(ANIMATION_DURATION_APPEAR_DISAPPEAR,
-                        0 /* delay */, translationDirection, false /* isHeadsUpAppear */,
+                        com.android.systemui.ext.notification.ShadeClear.delay(changingView),
+                        translationDirection, false /* isHeadsUpAppear */,
                         false /* isHeadsUpCycling */, startAnimation, postAnimation,
                         getGlobalAnimationFinishedListener(), ExpandableView.ClipSide.BOTTOM);
                 needsCustomAnimation = true;

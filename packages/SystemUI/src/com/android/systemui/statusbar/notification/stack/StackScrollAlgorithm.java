@@ -28,6 +28,7 @@ import com.android.internal.annotations.VisibleForTesting;
 import com.android.internal.policy.SystemBarUtils;
 import com.android.keyguard.BouncerPanelExpansionCalculator;
 import com.android.systemui.animation.ShadeInterpolation;
+import com.android.systemui.ext.notification.ConversationStacks;
 import com.android.systemui.res.R;
 import com.android.systemui.scene.shared.flag.SceneContainerFlag;
 import com.android.systemui.shade.transition.LargeScreenShadeInterpolator;
@@ -498,12 +499,15 @@ public class StackScrollAlgorithm {
                 if (v == ambientState.getShelf()) {
                     continue;
                 }
+                if (!ambientState.isOnKeyguard() && ConversationStacks.fold(v)) continue;
                 state.visibleChildren.add(v);
-                notGoneIndex = updateNotGoneIndex(notGoneIndex, v);
             }
         }
         com.android.systemui.ext.notification.SilentSectionCollapse.processVisibleChildren(
                 mHostView, state.visibleChildren, ambientState);
+        for (int i = 0; i < state.visibleChildren.size(); i++) {
+            notGoneIndex = updateNotGoneIndex(notGoneIndex, state.visibleChildren.get(i));
+        }
 
         // Save the index of first view in shelf from when shade is fully
         // expanded. Consider updating these states in updateContentView instead so that we don't

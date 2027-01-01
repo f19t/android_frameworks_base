@@ -354,6 +354,10 @@ public class NotificationStackScrollLayoutController implements Dumpable {
 
                 @Override
                 public void onStateChanged(int newState) {
+                    if (newState != StatusBarState.SHADE) {
+                        com.android.systemui.ext.notification.ShadeActions.INSTANCE.close();
+                        com.android.systemui.ext.notification.ShadeClear.INSTANCE.cancel();
+                    }
                     mBarState = newState;
                     mView.setStatusBarState(mBarState);
                     if (newState == KEYGUARD) {
@@ -371,6 +375,8 @@ public class NotificationStackScrollLayoutController implements Dumpable {
     private final UserChangedListener mLockscreenUserChangeListener = new UserChangedListener() {
         @Override
         public void onUserChanged(int userId) {
+            com.android.systemui.ext.notification.ShadeActions.INSTANCE.close();
+            com.android.systemui.ext.notification.ShadeClear.INSTANCE.cancel();
             updateSensitivenessWithAnimation(false);
             mHistoryEnabled = null;
         }
@@ -1756,13 +1762,6 @@ public class NotificationStackScrollLayoutController implements Dumpable {
                 mVisibilityProvider.obtain(entry, true));
     }
 
-    private DismissedByUserStats getDismissedByUserStats(String entryKey) {
-        return new DismissedByUserStats(
-                DISMISSAL_SHADE,
-                DISMISS_SENTIMENT_NEUTRAL,
-                mVisibilityProvider.obtain(entryKey, true));
-    }
-
     private View getGutsView() {
         NotificationGuts guts = mNotificationGutsManager.getExposedGuts();
         NotificationMenuRowPlugin menuRow = mSwipeHelper.getCurrentMenuRow();
@@ -1805,25 +1804,29 @@ public class NotificationStackScrollLayoutController implements Dumpable {
         return NotificationSwipeHelper.isTouchInView(event, view);
     }
 
+    void dismissConfirmedEntries(List<NotificationEntry> entries) {
+        List<EntryWithDismissStats> dismissals = new ArrayList<>();
+        for (NotificationEntry entry : entries) {
+            dismissals.add(new EntryWithDismissStats(getDismissedByUserStats(entry),
+                    entry.getKey(), entry.hashCode()));
+        }
+        mNotifCollection.dismissNotifications(dismissals, /* fromBundle= */ false);
+    }
+
     private void onAnimationEnd(List<ExpandableNotificationRow> viewsToRemove,
             @SelectedRows int selectedRows) {
-        if (selectedRows == ROWS_ALL) {
-            mNotifCollection.dismissAllNotifications(
-                    mLockscreenUserManager.getCurrentUserId());
-        } else {
-            final List<EntryWithDismissStats>
-                    entriesWithRowsDismissedFromShade = new ArrayList<>();
-            for (ExpandableNotificationRow row : viewsToRemove) {
-                EntryAdapter entryAdapter = row.getEntryAdapter();
-                entriesWithRowsDismissedFromShade.add(
-                        new EntryWithDismissStats(
-                                getDismissedByUserStats(entryAdapter.getKey()),
-                                entryAdapter.getKey(),
-                                entryAdapter.getBackingHashCode()));
+        List<NotificationEntry> entries = new ArrayList<>();
+        for (ExpandableNotificationRow row : viewsToRemove) {
+            EntryAdapter adapter = row.getEntryAdapter();
+            if (adapter == null) continue;
+            NotificationEntry entry = mNotifCollection.getEntry(adapter.getKey());
+            if (entry != null && entry.hashCode() == adapter.getBackingHashCode()
+                    && !entry.getSbn().isOngoing() && entry.isClearable()
+                    && !com.android.systemui.ext.notification.ShadeOrganizer.isPinned(entry.getKey())) {
+                entries.add(entry);
             }
-            mNotifCollection.dismissNotifications(entriesWithRowsDismissedFromShade,
-                    /* fromBundle= */ false);
         }
+        dismissConfirmedEntries(entries);
     }
 
     /**

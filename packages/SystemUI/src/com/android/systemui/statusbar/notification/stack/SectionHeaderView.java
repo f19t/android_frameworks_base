@@ -103,7 +103,7 @@ public class SectionHeaderView extends StackScrollerDecorView {
      * @param enabled
      */
     public void setClearSectionButtonEnabled(boolean enabled) {
-        if (com.android.systemui.ext.notification.SilentSectionCollapse.isStyledCollapsed(this)) {
+        if (com.android.systemui.ext.notification.SilentSectionCollapse.deferClearButton(this, enabled)) {
             mClearAllButton.setVisibility(View.GONE);
             return;
         }
@@ -123,10 +123,19 @@ public class SectionHeaderView extends StackScrollerDecorView {
         mLabelView.setOnClickListener(listener);
     }
 
+    public void setFoldAction(boolean expanded) {
+        ViewCompat.replaceAccessibilityAction(mLabelView, ACTION_CLICK,
+                getResources().getString(expanded ? R.string.ext_silent_notifications_collapse
+                        : R.string.ext_section_expand), (view, args) -> view.performClick());
+    }
+
     /** 恢复分组头原始的点击跳转设置监听器。 */
     public void restoreOriginalHeaderClickListener() {
         if (mLabelView != null) {
             mLabelView.setOnClickListener(mLabelClickListener);
+            ViewCompat.replaceAccessibilityAction(mLabelView, ACTION_CLICK,
+                    getResources().getString(
+                            R.string.accessibility_notification_section_header_open_settings), null);
         }
     }
 
@@ -154,6 +163,26 @@ public class SectionHeaderView extends StackScrollerDecorView {
     public void setHeaderText(@StringRes int resId) {
         mLabelTextId = resId;
         mLabelView.setText(resId);
+    }
+
+    /** 会话和提醒仅作阅读分隔，不占用静音区的清除按钮或跳转手势。 */
+    public void setLightSectionTitle(@StringRes int label) {
+        setHeaderText(label);
+        mLabelView.setOnClickListener(null);
+        mLabelView.setClickable(false);
+        mLabelView.setFocusable(false);
+        ViewCompat.removeAccessibilityAction(mLabelView, ACTION_CLICK.getId());
+        mLabelView.setAllCaps(false);
+        mLabelView.setTextSize(13f);
+        mLabelView.setTypeface(android.graphics.Typeface.create(
+                android.graphics.Typeface.DEFAULT, 500, false));
+        mLabelView.setTextColor(NotificationStyle.textColor(getContext()));
+        float dp = getResources().getDisplayMetrics().density;
+        int edge = Math.round(8 * dp);
+        setPaddingRelative(edge, 0, edge, 0);
+        ViewGroup.LayoutParams lp = getLayoutParams();
+        lp.height = Math.max(Math.round(24 * dp), mLabelView.getLineHeight() + Math.round(5 * dp));
+        setLayoutParams(lp);
     }
 
     void setForegroundColors(@ColorInt int onSurface, @ColorInt int onSurfaceVariant) {

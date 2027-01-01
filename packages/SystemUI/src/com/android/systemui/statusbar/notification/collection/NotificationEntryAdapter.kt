@@ -183,6 +183,9 @@ class NotificationEntryAdapter(
         return entry.promotedNotificationContentModels
     }
 
+    override fun isInOtherSection(): Boolean =
+        entry.section?.sectioner === com.android.systemui.ext.notification.ShadeOrganizer.other
+
     override fun getSectionBucket(): Int {
         return entry.bucket
     }

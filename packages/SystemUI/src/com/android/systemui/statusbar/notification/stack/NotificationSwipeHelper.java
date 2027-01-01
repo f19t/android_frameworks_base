@@ -193,6 +193,23 @@ class NotificationSwipeHelper extends SwipeHelper implements NotificationSwipeAc
         NotificationMenuRowPlugin menuRow = getCurrentMenuRow();
         if (menuRow != null) {
             menuRow.onTouchEnd();
+            if (animView instanceof ExpandableNotificationRow row
+                    && com.android.systemui.ext.notification.ShadeActions.available(row)) {
+                if (translation > 0 && isDismissGesture(ev)) {
+                    dismiss(animView, velocity);
+                } else {
+                    float threshold = Math.min(row.getWidth() * 0.24f,
+                            72f * row.getResources().getDisplayMetrics().density);
+                    boolean reveal = ev.getActionMasked() == MotionEvent.ACTION_UP
+                            && translation < -threshold && !isFalseGesture();
+                    snapClosed(animView, velocity);
+                    menuRow.onSnapClosed();
+                    if (reveal) {
+                        row.showShadeActions(row.getWidth(), row.getActualHeight() / 2, false);
+                    }
+                }
+                return true;
+            }
             handleMenuRowSwipe(ev, animView, velocity, menuRow);
             return true;
         }

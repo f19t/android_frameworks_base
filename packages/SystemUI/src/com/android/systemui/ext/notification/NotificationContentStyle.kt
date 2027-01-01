@@ -21,7 +21,6 @@ import android.content.res.ColorStateList
 import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.Typeface
-import android.graphics.drawable.Drawable
 import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.RippleDrawable
 import android.util.TypedValue
@@ -51,34 +50,9 @@ import com.android.systemui.statusbar.notification.row.ExpandableNotificationRow
  * - 进度条与展开按钮收敛为固定蓝色主色，消除 Material You 壁纸取色割裂感。
  * - 动作按钮放得下时等宽排列，两端与通知图标对齐，横幅和展开的卡片一致。
  * - 不使用应用指定的整张底色（[withoutColorizedBackground]），卡片颜色保持统一。
- * - 跳过第三方自定义 RemoteViews；关闭开关后按快照完整还原。
+ * - 第三方自定义 RemoteViews 由包装器跳过。
  */
 object NotificationContentStyle {
-    private class ActionSnapshot(
-        val background: Drawable?,
-        val textColors: ColorStateList?,
-        val paddingLeft: Int,
-        val paddingTop: Int,
-        val paddingRight: Int,
-        val paddingBottom: Int,
-        val minHeight: Int,
-        val minimumHeight: Int,
-        val textSizePx: Float,
-        val typeface: Typeface?,
-        val gravity: Int,
-        val allCaps: Boolean,
-        val marginStart: Int,
-        val marginEnd: Int,
-        var appliedExt: Boolean = false,
-    )
-
-    private class ProgressSnapshot(
-        val progressTint: ColorStateList?,
-        val indeterminateTint: ColorStateList?,
-        val backgroundTint: ColorStateList?,
-        var appliedExt: Boolean = false,
-    )
-
     @JvmStatic
     fun applyTemplate(
         row: ExpandableNotificationRow,
@@ -97,7 +71,7 @@ object NotificationContentStyle {
             styleProgressBar(progressBar)
         }
         // actionsContainer 仅在需要时保留原生高度与偏移逻辑，这里不改其布局
-        if (actionsContainer != null && NotificationStyle.enabled) {
+        if (actionsContainer != null) {
             actionsContainer.background = null
         }
     }
@@ -105,28 +79,22 @@ object NotificationContentStyle {
     @JvmStatic
     fun applyHeader(row: ExpandableNotificationRow, expandButton: NotificationExpandButton?) {
         if (expandButton == null) return
-        if (!NotificationStyle.enabled) {
-            if (expandButton.getTag(R.id.ext_notif_expand_snapshot) == true) {
-                expandButton.setTag(R.id.ext_notif_expand_snapshot, null)
-            }
-            return
-        }
         val ctx = row.context
         val colors = NotificationStyle.colors(ctx)
         expandButton.setDefaultPillColor(colors.glassFill.toArgb())
         expandButton.setDefaultTextColor(colors.text.toArgb())
-        expandButton.setHighlightPillColor(colors.accent.toArgb())
-        expandButton.setHighlightTextColor(Color.WHITE)
-        expandButton.setTag(R.id.ext_notif_expand_snapshot, true)
+        expandButton.setHighlightPillColor(colors.glassFill.toArgb())
+        expandButton.setHighlightTextColor(colors.text.toArgb())
     }
 
     private fun styleActions(actions: ViewGroup) {
         val ctx = actions.context
         val density = ctx.resources.displayMetrics.density
-        val enabled = NotificationStyle.enabled
 
         val heightPx = (36f * density).toInt()
-        val horizPadPx = (16f * density).toInt()
+        val compact = ctx.resources.configuration.fontScale > 1.25f ||
+            ctx.resources.configuration.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE
+        val horizPadPx = ((if (compact) 10f else 16f) * density).toInt()
         val gapPx = (8f * density).toInt()
         val cornerPx = heightPx / 2f
 
@@ -143,40 +111,15 @@ object NotificationContentStyle {
 
         val count = actions.childCount
         val evenly =
-            enabled && fitsEvenly(actions, density, horizPadPx = horizPadPx, gapPx = gapPx)
+            fitsEvenly(actions, density, horizPadPx = horizPadPx, gapPx = gapPx)
         // 系统每次重新填充内容时会按通知自己的设置重设，这里只需要在样式开启时改
-        if (evenly) (actions as? NotificationActionListLayout)?.setEvenlyDividedMode(true)
+        (actions as? NotificationActionListLayout)?.setEvenlyDividedMode(evenly)
         val lastVisible = (count - 1 downTo 0).firstOrNull { actions.getChildAt(it).isVisible } ?: -1
         for (i in 0 until count) {
             val button = actions.getChildAt(i) as? Button ?: continue
             val lp = button.layoutParams as? ViewGroup.MarginLayoutParams
-            val snap =
-                (button.getTag(R.id.ext_notif_action_snapshot) as? ActionSnapshot)
-                    ?: ActionSnapshot(
-                            background = button.background,
-                            textColors = button.textColors,
-                            paddingLeft = button.paddingLeft,
-                            paddingTop = button.paddingTop,
-                            paddingRight = button.paddingRight,
-                            paddingBottom = button.paddingBottom,
-                            minHeight = button.minHeight,
-                            minimumHeight = button.minimumHeight,
-                            textSizePx = button.textSize,
-                            typeface = button.typeface,
-                            gravity = button.gravity,
-                            allCaps = button.isAllCaps,
-                            marginStart = lp?.marginStart ?: 0,
-                            marginEnd = lp?.marginEnd ?: 0,
-                        )
-                        .also { button.setTag(R.id.ext_notif_action_snapshot, it) }
-
-            if (!enabled) {
-                if (snap.appliedExt) {
-                    restoreAction(button, lp, snap)
-                    snap.appliedExt = false
-                }
-                continue
-            }
+            val initialStart = (button.getTag(R.id.ext_notif_action_snapshot) as? Int)
+                ?: (lp?.marginStart ?: 0).also { button.setTag(R.id.ext_notif_action_snapshot, it) }
 
             val base =
                 GradientDrawable().apply {
@@ -206,7 +149,7 @@ object NotificationContentStyle {
                     when {
                         i > 0 -> gapPx
                         evenly -> (EDGE_DP * density).toInt()
-                        else -> snap.marginStart
+                        else -> initialStart
                     }
                 // 容器右侧系统已经留了 12dp
                 lp.marginEnd =
@@ -219,7 +162,6 @@ object NotificationContentStyle {
             }
 
             installActionPressAndHaptics(button)
-            snap.appliedExt = true
         }
     }
 
@@ -234,7 +176,11 @@ object NotificationContentStyle {
             (0 until actions.childCount).map { actions.getChildAt(it) }.filter { it.isVisible }
         if (buttons.size < 2 || buttons.size > MAX_EVEN_BUTTONS) return false
         // 布局还没测量，用屏幕宽度减去卡片外边距和两端留白估算
-        val screenWidth = actions.resources.displayMetrics.widthPixels
+        val screen = actions.resources.displayMetrics
+        val landscape = actions.resources.configuration.orientation ==
+            android.content.res.Configuration.ORIENTATION_LANDSCAPE
+        val screenWidth = actions.width.takeIf { it > 0 }
+            ?: if (landscape) minOf(screen.widthPixels / 2, screen.heightPixels) else screen.widthPixels
         val available =
             screenWidth - 2 * (CARD_MARGIN_DP + EDGE_DP) * density - gapPx * (buttons.size - 1)
         val textWidth = available / buttons.size - horizPadPx * 2
@@ -257,8 +203,7 @@ object NotificationContentStyle {
     @JvmStatic
     fun withoutColorizedBackground(notification: Notification): Notification {
         if (
-            !NotificationStyle.enabled ||
-                !notification.isColorized ||
+            !notification.isColorized ||
                 notification.isMediaNotification ||
                 notification.isStyle(Notification.CallStyle::class.java)
         ) {
@@ -267,66 +212,13 @@ object NotificationContentStyle {
         return notification.clone().apply { extras.putBoolean(Notification.EXTRA_COLORIZED, false) }
     }
 
-    private fun restoreAction(
-        button: Button,
-        lp: ViewGroup.MarginLayoutParams?,
-        snap: ActionSnapshot,
-    ) {
-        button.background = snap.background
-        if (snap.textColors != null) {
-            button.setTextColor(snap.textColors)
-        }
-        button.setPadding(
-            snap.paddingLeft,
-            snap.paddingTop,
-            snap.paddingRight,
-            snap.paddingBottom,
-        )
-        button.minHeight = snap.minHeight
-        button.minimumHeight = snap.minimumHeight
-        button.setTextSize(TypedValue.COMPLEX_UNIT_PX, snap.textSizePx)
-        button.typeface = snap.typeface
-        button.gravity = snap.gravity
-        button.isAllCaps = snap.allCaps
-        if (lp != null) {
-            lp.marginStart = snap.marginStart
-            lp.marginEnd = snap.marginEnd
-            button.layoutParams = lp
-        }
-        button.setOnTouchListener(null)
-        (button.getTag(R.id.ext_action_spring_x) as? SpringAnimation)?.cancel()
-        (button.getTag(R.id.ext_action_spring_y) as? SpringAnimation)?.cancel()
-        button.scaleX = 1f
-        button.scaleY = 1f
-    }
-
     private fun styleProgressBar(progressBar: ProgressBar) {
-        val snap =
-            (progressBar.getTag(R.id.ext_notif_progress_snapshot) as? ProgressSnapshot)
-                ?: ProgressSnapshot(
-                        progressTint = progressBar.progressTintList,
-                        indeterminateTint = progressBar.indeterminateTintList,
-                        backgroundTint = progressBar.progressBackgroundTintList,
-                    )
-                    .also { progressBar.setTag(R.id.ext_notif_progress_snapshot, it) }
-
-        if (!NotificationStyle.enabled) {
-            if (snap.appliedExt) {
-                progressBar.progressTintList = snap.progressTint
-                progressBar.indeterminateTintList = snap.indeterminateTint
-                progressBar.progressBackgroundTintList = snap.backgroundTint
-                snap.appliedExt = false
-            }
-            return
-        }
-
         val ctx = progressBar.context
         val accentList = ColorStateList.valueOf(NotificationStyle.accentColor(ctx))
         val trackList = ColorStateList.valueOf(NotificationStyle.glassFillColor(ctx))
         progressBar.progressTintList = accentList
         progressBar.indeterminateTintList = accentList
         progressBar.progressBackgroundTintList = trackList
-        snap.appliedExt = true
     }
 
     /** 双段按压缩放（按下无回弹、松开弹性）与触感反馈，不消费事件以保留原生动作与回复。 */
@@ -389,7 +281,7 @@ object NotificationContentStyle {
     private const val MAX_EVEN_BUTTONS = 3
 
     /** 按钮两端到卡片边的距离，与通知图标的左边距相同。 */
-    private const val EDGE_DP = 16f
+    private const val EDGE_DP = 14f
     private const val CONTAINER_END_DP = 12f
     private const val CARD_MARGIN_DP = 16f
 }

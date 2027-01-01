@@ -16,12 +16,17 @@
 
 package com.android.systemui.ext.notification
 
+import android.animation.Animator
+import android.animation.AnimatorListenerAdapter
+import android.animation.ValueAnimator
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.RectF
 import android.view.View
+import android.view.animation.DecelerateInterpolator
+import com.android.systemui.res.R
 import com.android.systemui.statusbar.notification.row.ExpandableNotificationRow
 import com.android.systemui.statusbar.notification.row.ExpandableView
 import kotlin.math.abs
@@ -40,11 +45,40 @@ object NotificationGroupStackDrawer {
 
     private val cardPath = Path()
 
+    private class Edge(val animation: ValueAnimator, val layers: Int, var amount: Float)
+
+    private fun edge(row: ExpandableNotificationRow) = row.getTag(R.id.ext_stack_edge) as? Edge
+
+    /** 只动画卡边，卡片高度、位移和间距由系统同一轮布局处理。反向点击从当前帧接续。 */
+    fun animateEdge(row: ExpandableNotificationRow, opening: Boolean, count: Int) {
+        val old = edge(row)
+        val start = old?.amount ?: if (opening) 1f else 0f
+        old?.animation?.cancel()
+        if (!row.isAttachedToWindow || !ValueAnimator.areAnimatorsEnabled()) return
+        val end = if (opening) 0f else 1f
+        val animator = ValueAnimator.ofFloat(start, end)
+        val state = Edge(animator, count, start)
+        row.setTag(R.id.ext_stack_edge, state)
+        animator.duration = if (opening) 150L else 225L
+        animator.interpolator = DecelerateInterpolator()
+        animator.addUpdateListener {
+            state.amount = it.animatedValue as Float
+            row.invalidate()
+        }
+        animator.addListener(object : AnimatorListenerAdapter() {
+            override fun onAnimationEnd(animation: Animator) {
+                if (edge(row) === state) row.setTag(R.id.ext_stack_edge, null)
+                row.invalidate()
+            }
+        })
+        animator.start()
+    }
+
     /** 叠层只在折叠、未置顶的分组上显示。 */
     private fun isStacked(row: ExpandableNotificationRow): Boolean =
-        NotificationStyle.enabled &&
-            row.isSummaryWithChildren &&
-            !row.isGroupExpanded &&
+        ((row.isSummaryWithChildren && !row.isGroupExpanded) ||
+            ConversationStacks.collapsedCount(row) > 1 ||
+            (edge(row) != null && ConversationStacks.isLeader(row))) &&
             !row.isGroupExpansionChanging &&
             !row.isPinned &&
             !row.isHeadsUpAnimatingAway &&
@@ -73,11 +107,30 @@ object NotificationGroupStackDrawer {
     @JvmStatic
     fun extraGapAfterPx(previous: View?): Int {
         val row = previous as? ExpandableNotificationRow ?: return 0
-        if (!NotificationStyle.enabled || !row.isSummaryWithChildren || row.isGroupExpanded) return 0
+        if (row.isSummaryWithChildren && row.isGroupExpanded) return 0
         if (row.isPinned || row.isHeadsUpAnimatingAway) return 0
-        val layers = row.childrenContainer?.notificationChildCount ?: 0
+        val layers = layerCount(row)
         val overhangDp = if (layers >= 3) BACK_LAYER_DP else if (layers == 2) FRONT_LAYER_DP else 0f
         return (overhangDp * row.resources.displayMetrics.density).toInt()
+    }
+
+    private fun layerCount(row: ExpandableNotificationRow): Int =
+        if (row.isSummaryWithChildren) row.childrenContainer?.notificationChildCount ?: 0
+        else ConversationStacks.collapsedCount(row)
+
+    @JvmStatic
+    fun drawPin(canvas: Canvas, row: ExpandableNotificationRow) {
+        val key = row.entryAdapter?.sbn?.key ?: return
+        if (!ShadeOrganizer.isPinned(key) || row.isOnKeyguard || row.isHeadsUp ||
+            row.isChildInGroup || row.areGutsExposed() || row.isExpandAnimationRunning ||
+            row.showingLayout !== row.privateLayout) return
+        val dp = row.resources.displayMetrics.density
+        val center = row.actualHeight * 0.5f
+        if (center < 20 * dp) return
+        val start = if (row.layoutDirection == View.LAYOUT_DIRECTION_RTL) row.width - 8 * dp else 5 * dp
+        fillPaint.color = NotificationStyle.accentColor(row.context)
+        canvas.drawRoundRect(start, center - 9 * dp, start + 3 * dp, center + 9 * dp,
+            1.5f * dp, 1.5f * dp, fillPaint)
     }
 
     @JvmStatic
@@ -91,12 +144,14 @@ object NotificationGroupStackDrawer {
             return
         }
 
-        val childCount = row.childrenContainer?.notificationChildCount ?: 0
+        val transition = edge(row)
+        val amount = transition?.amount ?: 1f
+        val childCount = transition?.layers ?: layerCount(row)
         if (childCount < 2) return
 
         val width = row.width.toFloat()
         if (width <= 0f) return
-        val swipeFade = (1f - abs(row.translationX) / (width * 0.35f)).coerceIn(0f, 1f)
+        val swipeFade = amount * (1f - abs(row.translationX) / (width * 0.35f)).coerceIn(0f, 1f)
         if (swipeFade <= 0.01f) return
 
         val baseFill = NotificationStyle.cardColor(ctx)
@@ -120,7 +175,7 @@ object NotificationGroupStackDrawer {
                 left = 20f * density,
                 top = top,
                 right = width - 20f * density,
-                bottom = actualHeight + BACK_LAYER_DP * density,
+                bottom = actualHeight + BACK_LAYER_DP * density * amount,
                 radius = 16f * density,
                 fillColor = scaleAlpha(baseFill, 0.38f * swipeFade),
                 strokeColor = scaleAlpha(baseStroke, 0.45f * swipeFade),
@@ -131,7 +186,7 @@ object NotificationGroupStackDrawer {
             left = 10f * density,
             top = top,
             right = width - 10f * density,
-            bottom = actualHeight + FRONT_LAYER_DP * density,
+            bottom = actualHeight + FRONT_LAYER_DP * density * amount,
             radius = 18f * density,
             fillColor = scaleAlpha(baseFill, 0.62f * swipeFade),
             strokeColor = scaleAlpha(baseStroke, 0.70f * swipeFade),

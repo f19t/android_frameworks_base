@@ -16,6 +16,8 @@
 
 package com.android.systemui.statusbar.notification.collection.coordinator
 
+import android.app.Notification
+import android.app.NotificationManager
 import com.android.systemui.statusbar.notification.collection.GroupEntry
 import com.android.systemui.statusbar.notification.collection.NotifPipeline
 import com.android.systemui.statusbar.notification.collection.NotificationEntry
@@ -95,6 +97,8 @@ constructor(
                 }
                 return getPeopleType(entry) == TYPE_IMPORTANT_PERSON
             }
+
+            override fun getHeaderNodeController(): NodeController = peopleHeaderController
         }
 
     // TODO(b/330193582): Rename to just "People"
@@ -104,16 +108,21 @@ constructor(
                 if (BundleUtil.isClassified(entry)) {
                     return false
                 }
-                return (highPriorityProvider.isHighPriorityConversation(entry)
-                        || isConversation(entry))
+                val notification = entry.asListEntry()?.representativeEntry
+                // 有些国内应用未注册对话快捷方式，仍能通过标准消息模板归类。
+                // 仅凭模板不聚合联系人，也不提升低优先级渠道。
+                val standardMessage = notification != null &&
+                    notification.importance >= NotificationManager.IMPORTANCE_DEFAULT &&
+                    notification.sbn.notification.isStyle(Notification.MessagingStyle::class.java)
+                return standardMessage || highPriorityProvider.isHighPriorityConversation(entry)
+                    || isConversation(entry)
             }
 
             override fun getComparator(): NotifComparator? {
                 return null
             }
 
-            override fun getHeaderNodeController(): NodeController? =
-                conversationHeaderNodeController
+            override fun getHeaderNodeController(): NodeController = peopleHeaderController
         }
 
     override fun attach(pipeline: NotifPipeline) {
@@ -138,10 +147,6 @@ constructor(
                 return type2.compareTo(type1)
             }
         }
-
-    // TODO: remove SHOW_ALL_SECTIONS, this redundant method, and peopleHeaderController
-    private val conversationHeaderNodeController: NodeController? =
-        if (RankingCoordinator.SHOW_ALL_SECTIONS) peopleHeaderController else null
 
     private companion object {
         private const val TAG = "ConversationCoordinator"

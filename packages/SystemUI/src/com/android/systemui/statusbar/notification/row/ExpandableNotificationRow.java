@@ -96,6 +96,7 @@ import com.android.systemui.plugins.PluginListener;
 import com.android.systemui.plugins.statusbar.NotificationMenuRowPlugin;
 import com.android.systemui.plugins.statusbar.NotificationMenuRowPlugin.MenuItem;
 import com.android.systemui.plugins.statusbar.StatusBarStateController;
+import com.android.systemui.ext.notification.ConversationStacks;
 import com.android.systemui.res.R;
 import com.android.systemui.scene.shared.flag.SceneContainerFlag;
 import com.android.systemui.statusbar.NotificationLockscreenUserManager.RedactionType;
@@ -434,7 +435,11 @@ public class ExpandableNotificationRow extends ActivatableNotificationView
                     mExpansionChangedListener.onExpansionChanged(nowExpanded);
                 }
             } else {
-                nowExpanded = !isExpanded();
+                boolean thread = ConversationStacks.isLeader(this);
+                nowExpanded = thread ? !ConversationStacks.isOpen(this) : !isExpanded();
+                if (thread) {
+                    com.android.systemui.ext.ui.ExtHaptics.toggle(this, nowExpanded);
+                }
                 setUserExpanded(nowExpanded);
             }
 
@@ -673,6 +678,7 @@ public class ExpandableNotificationRow extends ActivatableNotificationView
         for (NotificationContentView l : mLayouts) {
             l.onNotificationUpdated();
         }
+        com.android.systemui.ext.notification.ShadeDetails.bind(this);
         mShowingPublicInitialized = false;
         if (mMenuRow != null) {
             mMenuRow.onNotificationUpdated();
@@ -2472,13 +2478,19 @@ public class ExpandableNotificationRow extends ActivatableNotificationView
     }
 
     public void doLongClickCallback(int x, int y) {
+        showShadeActions(x, y, true);
+    }
+
+    public void showShadeActions(int x, int y, boolean longPress) {
         createMenu();
         NotificationMenuRowPlugin provider = getProvider();
-        MenuItem menuItem = null;
-        if (provider != null) {
-            menuItem = provider.getLongpressMenuItem(mContext);
+        MenuItem item = provider == null ? null : provider.getLongpressMenuItem(mContext);
+        if (item == null || mLongPressListener == null) return;
+        Runnable manage = () -> doLongClickCallback(x, y, item);
+        if (!com.android.systemui.ext.notification.ShadeActions.show(this, longPress, manage)
+                && longPress) {
+            manage.run();
         }
-        doLongClickCallback(x, y, menuItem);
     }
 
     /**
@@ -3054,8 +3066,11 @@ public class ExpandableNotificationRow extends ActivatableNotificationView
             onExpansionChanged(true /* userAction */, wasExpanded);
             return;
         }
-        if (userExpanded && !mExpandable) return;
         final boolean wasExpanded = isExpanded();
+        if (ConversationStacks.isLeader(this)) {
+            ConversationStacks.setOpen(this, userExpanded, true);
+        }
+        if (userExpanded && !mExpandable) return;
         mHasUserChangedExpansion = true;
         mUserExpanded = userExpanded;
 
@@ -3070,6 +3085,7 @@ public class ExpandableNotificationRow extends ActivatableNotificationView
 
     public void resetUserExpansion() {
         boolean wasExpanded = isExpanded();
+        ConversationStacks.setOpen(this, false, false);
         mHasUserChangedExpansion = false;
         mUserExpanded = false;
         if (wasExpanded != isExpanded()) {
@@ -3140,6 +3156,7 @@ public class ExpandableNotificationRow extends ActivatableNotificationView
         final boolean wasExpanded = isExpanded();
 
         super.setOnKeyguard(onKeyguard);
+        com.android.systemui.ext.notification.ShadeDetails.bind(this);
 
         onExpansionChanged(false /* userAction */, wasExpanded);
         if (wasExpanded != isExpanded()) {
@@ -3367,6 +3384,8 @@ public class ExpandableNotificationRow extends ActivatableNotificationView
             return canPromotedNotificationShowExpanded(allowOnKeyguard);
         }
 
+        // 对话首条保持紧凑，避免首条通知的系统自动展开与整组折叠状态冲突。
+        if (ConversationStacks.isLeader(this) && !ConversationStacks.isOpen(this)) return false;
         return (!shouldShowPublic()) && (!mOnKeyguard || allowOnKeyguard)
                 && (!hasUserChangedExpansion()
                 && (isSystemExpanded() || isSystemChildExpanded())
@@ -4187,7 +4206,9 @@ public class ExpandableNotificationRow extends ActivatableNotificationView
         }
 
         if (isAccessibilityExpandable()) {
-            if (isShowingExpanded()) {
+            boolean expanded = ConversationStacks.isLeader(this)
+                    ? ConversationStacks.isOpen(this) : isShowingExpanded();
+            if (expanded) {
                 info.addAction(AccessibilityAction.ACTION_COLLAPSE);
                 info.setExpandedState(AccessibilityNodeInfo.EXPANDED_STATE_FULL);
             } else {
@@ -4322,6 +4343,7 @@ public class ExpandableNotificationRow extends ActivatableNotificationView
             canvas.clipPath(mExpandingClipPath);
         }
         super.dispatchDraw(canvas);
+        com.android.systemui.ext.notification.NotificationGroupStackDrawer.drawPin(canvas, this);
         canvas.restore();
     }
 

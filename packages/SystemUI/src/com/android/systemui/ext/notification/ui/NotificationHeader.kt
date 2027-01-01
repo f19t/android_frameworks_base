@@ -73,7 +73,7 @@ import java.util.Locale
 
 /**
  * 通知中心顶部栏：与控制中心 Header 视觉像素级对齐（32sp 等宽时间 + 14sp 日期 + 40dp 圆形设置按钮）。
- * 仅在同时开启 ext_notification_style 与 ext_split_shade 时显示。
+ * 分离面板开启时显示。
  */
 @Composable
 private fun NotificationHeaderContent(onOpenSettings: () -> Unit) {
