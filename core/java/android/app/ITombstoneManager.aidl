@@ -31,7 +31,7 @@ interface ITombstoneManager {
     boolean isChainBlockEnabled();
     void setChainBlockEnabled(boolean enabled);
 
-    /** 严格档应用退到后台后的宽限秒数（10–300）。 */
+    /** 严格档应用进入缓存后的宽限秒数。0 = 跟随系统原生时间，其余为 10–300，且不会短于原生时间。 */
     int getStrictDelaySeconds();
     void setStrictDelaySeconds(int seconds);
 

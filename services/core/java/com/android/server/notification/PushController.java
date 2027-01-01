@@ -579,7 +579,7 @@ public final class PushController extends IPushManager.Stub {
     }
 
     /**
-     * 供 TombstoneController.shouldAllowAssociationLocked 调用：没有使用小米推送的应用与 xmsf
+     * 供 TombstoneController.isPushBlocked 调用：没有使用小米推送的应用与 xmsf
      * 互相不能连接。推送 SDK 只要发现装有 xmsf 就会去注册，不看机型，所以必须在这里拦住；
      * 改用 FCM 之前注册过的，xmsf 还会收到旧消息，也不能再投递。
      */

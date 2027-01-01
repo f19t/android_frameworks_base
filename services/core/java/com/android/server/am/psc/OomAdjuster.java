@@ -1300,7 +1300,7 @@ public abstract class OomAdjuster {
                         final int rawAdj = connectionGroup != 0 || psr.hasBindAboveClient()
                                 || app.getCurProcState() != PROCESS_STATE_CACHED_ACTIVITY
                                 ? baseAdj : com.android.server.am.TombstoneController.adjustCachedUi(
-                                        app, baseAdj, isLastMemoryLevelNormal());
+                                        app, baseAdj);
                         app.setCurRawAdj(rawAdj);
                         app.setCurAdj(
                                 applyBindAboveClientToAdj(psr.hasBindAboveClient(), rawAdj));

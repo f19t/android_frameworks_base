@@ -5265,6 +5265,10 @@ public final class ActiveServices {
                     Slog.w(TAG, "Service lookup failed: " + msg);
                     return new ServiceLookupResult(msg);
                 }
+                if (!TombstoneController.shouldAllowAssociationLocked(mAm, callingPackage,
+                        callingUid, name.getPackageName(), getServiceUid(sInfo))) {
+                    return null;
+                }
 
                 // Store the defining packageName and uid, as they might be changed in
                 // the ApplicationInfo for external services (which run with the package name
@@ -5427,6 +5431,10 @@ public final class ActiveServices {
                         + r.packageName + " (uid=" + getServiceUid(r) + ")";
                 Slog.w(TAG, "Service lookup failed: " + msg);
                 return new ServiceLookupResult(msg);
+            }
+            if (!TombstoneController.shouldAllowAssociationLocked(mAm, callingPackage, callingUid,
+                    r.packageName, getServiceUid(r))) {
+                return null;
             }
             if (!mAm.mIntentFirewall.checkService(r.name, service, callingUid,
                     callingPid, resolvedType, r.appInfo)) {

@@ -2956,8 +2956,13 @@ public class ActivityManagerService extends IActivityManager.Stub
                 return false;
             }
 
-            if (!TombstoneController.shouldAllowAssociationLocked(
-                    this, pkg1, uid1, pkg2, uid2)) {
+            if (TombstoneController.isPushBlocked(pkg1, uid1, pkg2, uid2)) {
+                return false;
+            }
+            // 服务和 ContentProvider 在各自的查找处拦截，返回“找不到”而不是抛异常。
+            if (associationType == ASSOCIATION_TYPE_RECEIVER
+                    && !TombstoneController.shouldAllowAssociationLocked(
+                            this, pkg1, uid1, pkg2, uid2)) {
                 return false;
             }
             // For non-PCC: If no explicit associations are provided in the manifest at this
@@ -20453,7 +20458,7 @@ public class ActivityManagerService extends IActivityManager.Stub
                             + " curSchedGroup: " + app.getCurrentSchedulingGroup());
                 }
                 // This process should be frozen.
-                if (immediate && !app.isFrozen() && !TombstoneController.isStrictUid(app.uid)) {
+                if (immediate && !app.isFrozen() && !TombstoneController.hasExtraDelay(app.uid)) {
                     // And it will be frozen immediately.
                     mCachedAppOptimizer.freezeAppAsyncAtEarliestLSP((ProcessRecord) app);
                 } else if (!app.isFrozen() && !app.isPendingFreeze()) {

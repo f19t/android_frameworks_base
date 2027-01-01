@@ -97,9 +97,8 @@ public final class TombstoneController extends ITombstoneManager.Stub {
     private static final String SYS_PROP = "sys." + KEY_ENABLED;
     private static final String FILE_NAME = "ext_tombstone.json";
 
-    private static final int DEFAULT_STRICT_DELAY_SEC = 30;
-    private static final int MIN_DELAY_SEC = 10;
-    private static final int MAX_DELAY_SEC = 300;
+    /** 规则文件的格式版本。版本 2 起，宽限秒数为 0 表示跟随系统。 */
+    private static final int STORE_VERSION = 2;
     private static final long BLOCK_DEBOUNCE_MS = 1000L;
     private static final long SAVE_THROTTLE_MS = 10_000L;
 
@@ -116,12 +115,13 @@ public final class TombstoneController extends ITombstoneManager.Stub {
 
     private static volatile boolean sActive = false;
     private static volatile boolean sChainBlockEnabled = true;
-    private static volatile long sStrictDelayMs = DEFAULT_STRICT_DELAY_SEC * 1000L;
+    private static volatile long sStrictDelayMs = 0L;
     private static volatile SparseIntArray sUidTiers = new SparseIntArray();
     private static volatile Map<Integer, AppKey> sUidToKey = Collections.emptyMap();
     private static volatile String sDefaultImePackage = null;
     private static volatile Set<Integer> sActiveAudioUids = Collections.emptySet();
     private static volatile SparseIntArray sUidMemory = new SparseIntArray();
+    private static volatile boolean sKeepAllowed = true;
     // Accessed under AMS lock only. One timeout per recently used, protected main process.
     private final Map<Integer, Long> mKeepDeadlines = new HashMap<>();
     private static final Set<Integer> sFreeformVisibleUids = ConcurrentHashMap.newKeySet();
@@ -135,6 +135,7 @@ public final class TombstoneController extends ITombstoneManager.Stub {
 
     private final ActivityManagerService mAm;
     private final Context mContext;
+    private final long mRssLimitKb = TombstonePolicy.rssLimitKb(Process.getTotalMemory());
     private final Handler mBgHandler = BackgroundThread.getHandler();
 
     private final Object mLock = new Object();
@@ -145,7 +146,7 @@ public final class TombstoneController extends ITombstoneManager.Stub {
     @GuardedBy("mLock")
     private boolean mChainBlockSetting = true;
     @GuardedBy("mLock")
-    private int mStrictDelaySec = DEFAULT_STRICT_DELAY_SEC;
+    private int mStrictDelaySec = TombstonePolicy.DELAY_FOLLOW_SYSTEM;
     @GuardedBy("mLock")
     private final ArrayMap<AppKey, Integer> mTiers = new ArrayMap<>();
     @GuardedBy("mLock")
@@ -325,15 +326,20 @@ public final class TombstoneController extends ITombstoneManager.Stub {
                 == TombstoneApp.TIER_STRICT;
     }
 
+    /** 严格档是否设置了比原生更长的宽限。没有设置时，沿用原生的立即冻结路径。 */
+    static boolean hasExtraDelay(int uid) {
+        return sStrictDelayMs > 0 && isStrictUid(uid);
+    }
+
     public static boolean canFreeze(ProcessRecordInternal proc, boolean nativeCpuRequired) {
         return TombstonePolicy.canFreeze(nativeCpuRequired,
                 evaluateFreezePolicy(proc) == POLICY_NEVER_FREEZE);
     }
 
     static String diagnostics() {
-        return "ext_tombstone_v2 active=" + sActive + " chain=" + (sActive && sChainBlockEnabled)
+        return "ext_tombstone_v3 active=" + sActive + " chain=" + (sActive && sChainBlockEnabled)
                 + " delayMs=" + sStrictDelayMs + " freezeRules=" + sUidTiers.size()
-                + " memoryRules=" + sUidMemory.size();
+                + " memoryRules=" + sUidMemory.size() + " keepAllowed=" + sKeepAllowed;
     }
 
     static boolean shouldRecheck(int uid) {
@@ -353,13 +359,17 @@ public final class TombstoneController extends ITombstoneManager.Stub {
                 PushController.TEMP_UNFREEZE_DURATION_MS);
     }
 
-    static void onMemoryLevelChanged() {
+    /** 内存等级在轻度以内来回变化时不用重新计算，只在跨过撤销保留的界限时触发。 */
+    static void onMemoryLevelChanged(int memFactor) {
+        final boolean keepAllowed = TombstonePolicy.keepAllowed(memFactor);
+        if (sKeepAllowed == keepAllowed) return;
+        sKeepAllowed = keepAllowed;
         final TombstoneController inst = sInstance;
         if (inst != null && sActive && sUidMemory.size() != 0) inst.scheduleReevaluateFreeze();
     }
 
     /** Called under the AMS lock only for cached UI processes with no connection grouping. */
-    public static int adjustCachedUi(ProcessRecordInternal proc, int adj, boolean normal) {
+    public static int adjustCachedUi(ProcessRecordInternal proc, int adj) {
         final TombstoneController inst = sInstance;
         if (inst == null || !sActive) return adj;
         final int uid = proc.uid;
@@ -370,7 +380,8 @@ public final class TombstoneController extends ITombstoneManager.Stub {
         final long remaining = TombstonePolicy.remainingMs(proc.getLastTopTime(), now);
         final int result = TombstonePolicy.cachedAdj(adj, Constants.CACHED_APP_MIN_ADJ,
                 Constants.CACHED_APP_MAX_ADJ, policy == TombstoneApp.MEMORY_KEEP,
-                policy == TombstoneApp.MEMORY_RECLAIM, normal, remaining, proc.getLastRss());
+                policy == TombstoneApp.MEMORY_RECLAIM, sKeepAllowed, remaining,
+                proc.getLastRss(), inst.mRssLimitKb);
         if (result < adj && inst.mKeepDeadlines.getOrDefault(uid, 0L) <= now) {
             // Re-evaluate at expiry even if the user does nothing. A new visit refreshes the
             // last-top timestamp, so an older timeout can only cause another evaluation.
@@ -415,8 +426,22 @@ public final class TombstoneController extends ITombstoneManager.Stub {
     }
 
     /**
-     * 供 {@link ActivityManagerService#validateAssociationAllowedPerSystemLocked} 调用的链式启动校验。
-     * 调用方或目标方处于前台/可见态时一律放行，避免影响登录、分享与支付。
+     * 选了 FCM 或不使用小米推送的应用，与 xmsf 互相不能连接。
+     * 供 {@link ActivityManagerService#validateAssociationAllowedPerSystemLocked} 对所有关联类型调用。
+     */
+    static boolean isPushBlocked(@Nullable String pkg1, int uid1,
+            @Nullable String pkg2, int uid2) {
+        return uid1 != uid2 && UserHandle.isApp(uid1) && UserHandle.isApp(uid2)
+                && PushController.isXmsfBlocked(pkg1, uid1, pkg2, uid2);
+    }
+
+    /**
+     * 链式启动校验。调用方或目标方处于前台/可见态时一律放行，避免影响登录、分享与支付。
+     *
+     * <p>广播由 {@link ActivityManagerService#validateAssociationAllowedPerSystemLocked} 调用，
+     * 拦下后只是跳过投递。服务和 ContentProvider 由 ActiveServices、ContentProviderHelper
+     * 在查找时调用，拦下后按“找不到”返回。走关联校验会给发起方抛 SecurityException，
+     * 没有捕获的应用会崩溃。
      */
     public static boolean shouldAllowAssociationLocked(
             @NonNull ActivityManagerService am,
@@ -424,10 +449,6 @@ public final class TombstoneController extends ITombstoneManager.Stub {
             @Nullable String pkg2, int uid2) {
         if (uid1 == uid2 || !UserHandle.isApp(uid1) || !UserHandle.isApp(uid2)) {
             return true;
-        }
-        // 选了 FCM 或不使用小米推送的应用，与 xmsf 互相不能连接。
-        if (PushController.isXmsfBlocked(pkg1, uid1, pkg2, uid2)) {
-            return false;
         }
         // 已验签的小米推送服务（xmsf）唤醒第三方应用时放行，并临时解冻、授予短时有界电源豁免。
         // 不受墓碑和链式拦截开关影响：系统自带的后台启动限制和冻结一直存在，没有豁免应用就起不了推送服务。
@@ -452,7 +473,7 @@ public final class TombstoneController extends ITombstoneManager.Stub {
         }
         // 没通过校验的 xmsf 不享受下面的固定豁免。
         if (PushController.XMSF_PACKAGE.equals(pkg1)) {
-            recordBlockedWakeup(uid2);
+            recordBlockedWakeup(pkg1, pkg2, uid2);
             return false;
         }
         if (HARD_EXEMPT_PACKAGES.contains(pkg1) || Objects.equals(pkg1, sDefaultImePackage)) {
@@ -470,17 +491,18 @@ public final class TombstoneController extends ITombstoneManager.Stub {
                 isProtectedUid(uid2) || isAllowlisted(am, uid2))) {
             return true;
         }
-        recordBlockedWakeup(uid2);
+        recordBlockedWakeup(pkg1, pkg2, uid2);
         return false;
     }
 
-    private static void recordBlockedWakeup(int targetUid) {
+    private static void recordBlockedWakeup(String caller, String target, int targetUid) {
         final long now = SystemClock.elapsedRealtime();
         final Long last = sLastBlockTimeMs.get(targetUid);
         if (last != null && now - last < BLOCK_DEBOUNCE_MS) {
             return;
         }
         sLastBlockTimeMs.put(targetUid, now);
+        Slog.i(TAG, "Blocked background wakeup: " + caller + " -> " + target);
         sBlockedCounts.computeIfAbsent(targetUid, k -> new AtomicInteger()).incrementAndGet();
         final TombstoneController inst = sInstance;
         if (inst != null) {
@@ -544,7 +566,7 @@ public final class TombstoneController extends ITombstoneManager.Stub {
     @Override
     public void setStrictDelaySeconds(int seconds) {
         enforceCallerAndGetOwner();
-        final int clamped = Math.max(MIN_DELAY_SEC, Math.min(MAX_DELAY_SEC, seconds));
+        final int clamped = TombstonePolicy.normalizeDelaySec(seconds);
         synchronized (mLock) {
             if (mStrictDelaySec == clamped) return;
             mStrictDelaySec = clamped;
@@ -892,9 +914,9 @@ public final class TombstoneController extends ITombstoneManager.Stub {
             final JSONObject root = new JSONObject(content);
             mActiveSetting = root.optBoolean("active", true);
             mChainBlockSetting = root.optBoolean("chainBlock", true);
-            mStrictDelaySec = Math.max(MIN_DELAY_SEC,
-                    Math.min(MAX_DELAY_SEC, root.optInt("strictDelaySec",
-                            DEFAULT_STRICT_DELAY_SEC)));
+            mStrictDelaySec = TombstonePolicy.loadDelaySec(
+                    root.optInt("strictDelaySec", TombstonePolicy.DELAY_FOLLOW_SYSTEM),
+                    root.optInt("version", 1) < STORE_VERSION);
             final JSONArray apps = root.optJSONArray("apps");
             if (apps != null) {
                 for (int i = 0; i < apps.length(); i++) {
@@ -953,6 +975,7 @@ public final class TombstoneController extends ITombstoneManager.Stub {
                         .put("blocked", blocked));
             }
             return new JSONObject()
+                    .put("version", STORE_VERSION)
                     .put("active", mActiveSetting)
                     .put("chainBlock", mChainBlockSetting)
                     .put("strictDelaySec", mStrictDelaySec)
