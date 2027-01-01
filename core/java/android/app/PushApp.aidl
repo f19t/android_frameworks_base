@@ -17,14 +17,18 @@
 package android.app;
 
 /**
- * 单个应用的国内推送状态。只返回与默认不同、或收到过推送的应用。
+ * 单个第三方应用的推送情况。
  * @hide
  */
 parcelable PushApp {
     String packageName;
     int userId;
-    /** 用户设为不伪装。默认所有第三方应用都伪装成小米手机。 */
-    boolean excluded;
-    /** 开机以来最近一次由小米推送唤醒的时间（System.currentTimeMillis），0 表示没有。 */
-    long lastPushTime;
+    /** 实际使用的接收方式，取值为 IPushManager.CHANNEL_*，不会是 CHANNEL_AUTO。 */
+    int channel;
+    /** 安装包里有小米推送的接收组件。 */
+    boolean supportsMi;
+    /** 安装包里有 FCM 的接收组件。 */
+    boolean supportsFcm;
+    /** 最近一次收到 FCM 消息的时间（System.currentTimeMillis），0 表示没有。小米推送的时间由 xmsf 提供。 */
+    long lastFcmTime;
 }

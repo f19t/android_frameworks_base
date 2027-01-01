@@ -114,6 +114,8 @@ fun ControlCenterContent(
     val activeDeviceName by viewModel.activeDeviceName.collectAsStateWithLifecycle(null)
     val settings by footerViewModel.settings.collectAsStateWithLifecycle(null)
 
+    val pods by viewModel.podsClient.pods.collectAsStateWithLifecycle()
+
     // 长按展开滑块时让出位置，只留模糊的背景
     val visibility by
         animateFloatAsState(
@@ -169,6 +171,7 @@ fun ControlCenterContent(
             volume = volumeSlider(viewModel, volume, 0f, onLongPress = viewModel::expandVolume),
             connectedDevices = devices,
             activeDeviceName = activeDeviceName,
+            activePodsName = pods?.takeIf { it.isActive }?.name,
             onDevices = viewModel::openDevices,
             ringer = ringer,
             onRinger = viewModel::setRinger,

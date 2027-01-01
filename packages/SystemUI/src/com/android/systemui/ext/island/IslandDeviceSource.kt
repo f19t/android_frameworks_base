@@ -24,6 +24,7 @@ import com.android.systemui.dagger.SysUISingleton
 import com.android.systemui.dagger.qualifiers.Application
 import com.android.systemui.dagger.qualifiers.Background
 import com.android.systemui.dagger.qualifiers.Main
+import com.android.systemui.ext.pods.PodsClient
 import com.android.systemui.res.R
 import com.android.systemui.statusbar.policy.BatteryController
 import com.android.systemui.statusbar.policy.BatteryController.BatteryStateChangeCallback
@@ -40,10 +41,12 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.flow.transformLatest
+import kotlinx.coroutines.withTimeoutOrNull
 
 /** 充电、耳机和手电筒。充电和耳机只在刚接上时提示几秒。 */
 @SysUISingleton
@@ -57,6 +60,7 @@ constructor(
     private val batteryController: BatteryController,
     private val bluetoothController: BluetoothController,
     private val flashlightController: FlashlightController,
+    private val podsClient: PodsClient,
     private val systemClock: SystemClock,
 ) {
     private val batteryManager by lazy { context.getSystemService(BatteryManager::class.java)!! }
@@ -123,6 +127,15 @@ constructor(
             .transformLatest { device ->
                 // 电量比连接晚一点才报上来
                 delay(BATTERY_REPORT_MS)
+                // AirPods 由 IslandPodsSource 提示。一直读不到它的电量时才按普通耳机提示
+                if (podsClient.pods.value?.address == device.address) {
+                    val reported =
+                        withTimeoutOrNull(PODS_REPORT_MS) {
+                            podsClient.pods.first { it == null || it.lowestLevel != null }
+                            true
+                        }
+                    if (reported == true) return@transformLatest
+                }
                 emit(listOf(headsetItem(device)))
                 delay(TRANSIENT_MS)
                 emit(emptyList())
@@ -216,6 +229,7 @@ constructor(
     private companion object {
         const val TRANSIENT_MS = 5_000L
         const val BATTERY_REPORT_MS = 800L
+        const val PODS_REPORT_MS = 3_000L
         const val CONNECTION_FETCH_MS = 5_000L
     }
 }

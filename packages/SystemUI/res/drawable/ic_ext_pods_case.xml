@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 充电盒。自绘图标，来源是主仓库 docs/效果图/AirPods灵动岛.html。保留原色，不着色 -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="48dp"
+    android:height="48dp"
+    android:viewportWidth="48"
+    android:viewportHeight="48">
+    <path android:pathData="M8 20.8V20a9 9 0 0 1 9 -9h14a9 9 0 0 1 9 9v0.8z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:endX="0"
+                android:endY="20.8"
+                android:startX="0"
+                android:startY="11"
+                android:type="linear">
+                <item android:color="#FFFFFFFF" android:offset="0" />
+                <item android:color="#FFE4E7EC" android:offset="1" />
+            </gradient>
+        </aapt:attr>
+    </path>
+    <path android:pathData="M8 22.2h32V28a10 10 0 0 1 -10 10H18A10 10 0 0 1 8 28z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:endX="0"
+                android:endY="38"
+                android:startX="0"
+                android:startY="22.2"
+                android:type="linear">
+                <item android:color="#FFF4F5F8" android:offset="0" />
+                <item android:color="#FFE1E4EA" android:offset="0.6" />
+                <item android:color="#FFB3BAC5" android:offset="1" />
+            </gradient>
+        </aapt:attr>
+    </path>
+    <path
+        android:fillColor="#FF7B8390"
+        android:pathData="M22.75 27.4a1.25 1.25 0 1 0 2.5 0a1.25 1.25 0 1 0 -2.5 0z" />
+</vector>

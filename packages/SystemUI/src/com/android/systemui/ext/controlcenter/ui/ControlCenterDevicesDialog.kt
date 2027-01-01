@@ -18,23 +18,14 @@ package com.android.systemui.ext.controlcenter.ui
 
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Arrangement.spacedBy
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.ColorFilter
@@ -50,13 +41,13 @@ import com.android.settingslib.media.MediaDevice
 import com.android.settingslib.media.MediaDevice.MediaDeviceType
 import com.android.systemui.bluetooth.qsdialog.DeviceItem
 import com.android.systemui.bluetooth.qsdialog.DeviceItemType
+import com.android.systemui.ext.pods.Pods
 import com.android.systemui.ext.ui.ExtColors
 import com.android.systemui.res.R
-import kotlin.math.roundToInt
 
 /**
  * 「我的设备」融合底部弹窗：
- * - 上方「音频输出」：实时列出扬声器、耳机、蓝牙与投屏输出，当前项展开内嵌音量滑块；
+ * - 上方「音频输出」：实时列出扬声器、耳机、蓝牙与投屏输出，只负责切换，音量在控制中心的滑块里调；
  * - 下方「其他设备」：展示未归入音频输出的蓝牙外设与已保存设备。
  */
 @Composable
@@ -65,8 +56,8 @@ fun ControlCenterDevicesSheet(
     audioOutputs: List<MediaDevice>,
     activeOutputId: String?,
     otherDevices: List<DeviceItem>,
+    pods: Pods?,
     onSelectOutput: (MediaDevice) -> Unit,
-    onAdjustOutputVolume: (MediaDevice, Int) -> Unit,
     onOtherDeviceClick: (DeviceItem) -> Unit,
     onBluetoothSettings: () -> Unit,
     onDismiss: () -> Unit,
@@ -112,93 +103,25 @@ fun ControlCenterDevicesSheet(
             SheetSectionLabel(stringResource(R.string.ext_cc_audio_output))
             audioOutputs.forEach { device ->
                 val isActive = device.id == activeOutputId
-                val iconRes = outputIconRes(device.deviceType)
-                val maxVol = device.maxVolume
-                if (isActive && !device.isVolumeFixed && maxVol > 0) {
-                    var currentVol by remember(device.id, device.currentVolume) {
-                        mutableIntStateOf(device.currentVolume)
-                    }
-                    val fraction = (currentVol.toFloat() / maxVol).coerceIn(0f, 1f)
-                    val pct = (fraction * 100f).roundToInt()
-                    val summary =
-                        buildString {
-                            if (!device.summary.isNullOrBlank()) {
-                                append(device.summary)
-                                append(" · ")
-                            }
-                            append(stringResource(R.string.ext_cc_volume))
-                            append(" ")
-                            append(pct)
-                            append("%")
-                        }
-                    Column(
-                        Modifier.fillMaxWidth()
-                            .clip(RoundedCornerShape(20.dp))
-                            .background(colors.fill)
-                            .padding(start = 4.dp, end = 4.dp, top = 2.dp, bottom = 12.dp)
-                    ) {
-                        SheetOptionRow(
-                            title = device.name,
-                            subtitle = summary,
-                            active = true,
-                            showCheck = true,
-                            onClick = { onSelectOutput(device) },
-                            icon = { tint ->
-                                Icon(
-                                    painterResource(iconRes),
-                                    contentDescription = null,
-                                    modifier = Modifier.size(20.dp),
-                                    tint = tint,
-                                )
-                            },
+                // 蓝牙输出设备的标识就是它的地址
+                val isPods = pods != null && device.id == pods.address
+                val iconRes =
+                    if (isPods) R.drawable.ic_ext_pods else outputIconRes(device.deviceType)
+                SheetOptionRow(
+                    title = device.name,
+                    subtitle = outputSummary(device, isActive, pods?.takeIf { isPods }),
+                    active = isActive,
+                    showCheck = true,
+                    onClick = { onSelectOutput(device) },
+                    icon = { tint ->
+                        Icon(
+                            painterResource(iconRes),
+                            contentDescription = null,
+                            modifier = Modifier.size(20.dp),
+                            tint = tint,
                         )
-                        Row(
-                            Modifier.fillMaxWidth().padding(horizontal = 12.dp),
-                            horizontalArrangement = spacedBy(10.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Icon(
-                                painterResource(R.drawable.ic_ext_vol),
-                                contentDescription = null,
-                                modifier = Modifier.size(20.dp),
-                                tint = colors.textSecondary,
-                            )
-                            SheetFlatSlider(
-                                value = fraction,
-                                onChange = { level ->
-                                    val target = (level * maxVol).roundToInt()
-                                    if (target != currentVol) {
-                                        currentVol = target
-                                        onAdjustOutputVolume(device, target)
-                                    }
-                                },
-                                onFinished = { level ->
-                                    val target = (level * maxVol).roundToInt()
-                                    currentVol = target
-                                    onAdjustOutputVolume(device, target)
-                                },
-                                steps = (maxVol - 1).coerceAtLeast(0),
-                                modifier = Modifier.weight(1f),
-                            )
-                        }
-                    }
-                } else {
-                    SheetOptionRow(
-                        title = device.name,
-                        subtitle = device.summary?.takeIf { it.isNotBlank() },
-                        active = isActive,
-                        showCheck = true,
-                        onClick = { onSelectOutput(device) },
-                        icon = { tint ->
-                            Icon(
-                                painterResource(iconRes),
-                                contentDescription = null,
-                                modifier = Modifier.size(20.dp),
-                                tint = tint,
-                            )
-                        },
-                    )
-                }
+                    },
+                )
             }
         }
 
@@ -268,6 +191,19 @@ fun ControlCenterDevicesSheet(
             SheetHint(stringResource(R.string.ext_cc_devices_none))
         }
     }
+}
+
+/** 一行状态：是否在用，加上电量。 */
+@Composable
+private fun outputSummary(device: MediaDevice, isActive: Boolean, pods: Pods?): String? {
+    val level = pods?.lowestLevel
+    if (level == null) {
+        return device.summary?.takeIf { it.isNotBlank() }
+            ?: if (isActive) stringResource(R.string.ext_pods_in_use) else null
+    }
+    val status =
+        stringResource(if (isActive) R.string.ext_pods_in_use else R.string.ext_pods_connected)
+    return "$status · ${stringResource(R.string.ext_pods_battery, formatPercent(level / 100f))}"
 }
 
 private fun outputIconRes(type: Int): Int =

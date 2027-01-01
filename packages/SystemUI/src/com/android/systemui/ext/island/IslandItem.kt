@@ -22,6 +22,9 @@ import androidx.compose.runtime.Immutable
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import com.android.systemui.ext.media.ExtPlayback
+import com.android.systemui.ext.pods.PodsBattery
+import com.android.systemui.ext.pods.PodsMode
+import com.android.systemui.ext.pods.PodsPart
 
 /** 岛上的一个活动。只包含界面需要的数据，不依赖具体来源。 */
 @Immutable
@@ -42,12 +45,15 @@ data class IslandItem(
     val emphasis: IslandText? = trailing,
     val actions: List<IslandAction> = emptyList(),
     val media: IslandMedia? = null,
+    val pods: IslandPods? = null,
     /** 点击卡片时打开对应的应用。 */
     val onOpen: (() -> Unit)? = null,
     /** 长按卡片时以小窗打开对应的应用（仅 ext_freeform 开启时生效）。 */
     val onOpenFreeform: (() -> Unit)? = null,
     /** 可选覆盖收起态和重点数字配色（用于万能上岛分类区分）。 */
     val tintOverride: Color? = null,
+    /** 可选覆盖收起态图标的颜色，文字不变。 */
+    val iconTint: Color? = null,
     /** 可选覆盖展开态图标徽章底色。 */
     val badgeOverride: Color? = null,
 ) {
@@ -102,6 +108,19 @@ data class IslandAction(val label: String, val style: Style = Style.Normal, val 
     }
 }
 
+/** AirPods 的电量和聆听模式。 */
+@Immutable
+data class IslandPods(
+    /** 收起时右侧电量环显示的电量。为 null 时按普通活动显示图标和 [IslandItem.trailing]。 */
+    val pill: PodsBattery?,
+    /** 没有的部件表示耳机还没报告。 */
+    val batteries: Map<PodsPart, PodsBattery>,
+    /** 耳机处于“关闭”时为 null，几个模式都不选中。 */
+    val mode: PodsMode?,
+    /** 不能切换时为 null。 */
+    val onSelectMode: ((PodsMode) -> Unit)?,
+)
+
 @Immutable
 data class IslandMedia(
     val artwork: ImageBitmap?,
@@ -121,6 +140,9 @@ object IslandColors {
     val TextSecondary = Color(0xFFA2A8B3)
     val Button = Color(0xFF2A2D33)
     val ButtonPressed = Color(0xFF3A3E46)
+    /** 选择条的底色，和其中选中的一格。 */
+    val Segments = Color(0xFF17191C)
+    val SegmentSelected = Color(0xFF33373E)
     val Accept = Color(0xFF1C7D46)
     val Reject = Color(0xFFD23A31)
     val Green = Color(0xFF5FD08A)

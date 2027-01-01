@@ -45,6 +45,7 @@ import android.permission.PermissionManager;
 import android.util.Slog;
 
 import com.android.internal.util.ArrayUtils;
+import com.android.server.notification.PushController;
 
 import java.util.Objects;
 
@@ -334,6 +335,7 @@ public class BroadcastSkipPolicy {
             }
         }
 
+        if (!preflight) PushController.noteBroadcast(r.callerPackage, r.intent, receiverUid);
         return null;
     }
 

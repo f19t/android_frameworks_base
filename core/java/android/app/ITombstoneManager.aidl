@@ -49,4 +49,7 @@ interface ITombstoneManager {
      * state: 0 = NONE（无）, 1 = VISIBLE（普通小窗/迷你态豁免冻结）, 2 = EDGE_DOCKED（贴边延迟 180 秒冻结）。
      */
     void setFreeformTaskState(String packageName, int userId, int state);
+
+    /** 独立于冻结档位。返回 false 表示优先保留名额已满。 */
+    boolean setMemoryPolicy(String packageName, int userId, int policy);
 }

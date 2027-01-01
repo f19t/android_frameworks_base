@@ -42,6 +42,8 @@ import com.android.internal.graphics.drawable.BackgroundBlurDrawable;
 import com.android.internal.util.ContrastColorUtil;
 import com.android.systemui.Dumpable;
 import com.android.systemui.common.shared.colors.SurfaceEffectColors;
+import com.android.systemui.ext.lockscreen.LockscreenBlur;
+import com.android.systemui.ext.lockscreen.LockscreenPalette;
 import com.android.systemui.res.R;
 import com.android.systemui.statusbar.notification.shared.NotificationAddXOnHoverToDismiss;
 import com.android.systemui.util.Assert;
@@ -81,6 +83,9 @@ public class NotificationBackgroundView extends View implements Dumpable,
     private final int convexR = 9;
     private final int concaveR = 22;
     private BackgroundBlurDrawable mBackgroundBlurDrawable;
+    /** 代替上游的 mBackgroundBlurDrawable：它会盖掉描边和按压效果，也不跟随锁屏淡出。 */
+    private static final boolean USE_LOCKSCREEN_BLUR = true;
+    private final LockscreenBlur mLockscreenBlur = new LockscreenBlur(this, 30f /* radiusDp */);
     @VisibleForTesting
     protected View.OnAttachStateChangeListener mOnAttachStateChangeListener;
 
@@ -132,6 +137,9 @@ public class NotificationBackgroundView extends View implements Dumpable,
                     draw(canvas, mBackgroundBlurDrawable);
                 } else {
                     draw(canvas, mBackground);
+                    if (mBackground != null) {
+                        mLockscreenBlur.draw(canvas, mBackground.getBounds());
+                    }
                 }
                 canvas.restore();
                 return;
@@ -152,6 +160,7 @@ public class NotificationBackgroundView extends View implements Dumpable,
             } else if (mBackground != null) {
                 mBackground.setBounds(backgroundBounds);
                 mBackground.draw(canvas);
+                mLockscreenBlur.draw(canvas, backgroundBounds);
             }
 
             canvas.restore();
@@ -331,7 +340,14 @@ public class NotificationBackgroundView extends View implements Dumpable,
      */
     @UiThread
     public void setBlurBackgroundEnabled(boolean enabled) {
-        if (!lockscreenBlurForNotifications()) {
+        if (mLockscreenBlur.getEnabled() != enabled) {
+            mLockscreenBlur.setEnabled(enabled);
+            if (mBackground != null) {
+                // 底色不变时也要更新描边
+                setTint(mTintColor);
+            }
+        }
+        if (USE_LOCKSCREEN_BLUR || !lockscreenBlurForNotifications()) {
             return;
         }
         Assert.isMainThread();
@@ -395,11 +411,16 @@ public class NotificationBackgroundView extends View implements Dumpable,
         if (notificationRowTransparency()) {
             ((GradientDrawable) baseLayer.mutate()).setColor(tintColor);
         } else {
-            baseLayer.mutate().setTintMode(PorterDuff.Mode.SRC_ATOP);
+            // SRC_ATOP 会保留原来的不透明底色，半透明的颜色要用 SRC_IN
+            baseLayer.mutate().setTintMode(mLockscreenBlur.getEnabled()
+                    ? PorterDuff.Mode.SRC_IN : PorterDuff.Mode.SRC_ATOP);
             baseLayer.setTint(tintColor);
         }
         if (baseLayer instanceof GradientDrawable gd) {
-            if (com.android.systemui.ext.notification.NotificationStyle.getEnabled()) {
+            if (mLockscreenBlur.getEnabled()) {
+                gd.setStroke(LockscreenPalette.cardStrokeWidthPx(getContext()),
+                        LockscreenPalette.cardStroke(getContext()));
+            } else if (com.android.systemui.ext.notification.NotificationStyle.getEnabled()) {
                 gd.setStroke(
                         com.android.systemui.ext.notification.NotificationStyle.cardStrokeWidthPx(
                                 getContext()),
@@ -548,6 +569,7 @@ public class NotificationBackgroundView extends View implements Dumpable,
         if (mDontModifyCorners) {
             return;
         }
+        mLockscreenBlur.setCornerRadii(mCornerRadii);
         if (mBackground instanceof LayerDrawable layerDrawable) {
             int numberOfLayers = layerDrawable.getNumberOfLayers();
             for (int i = 0; i < numberOfLayers; i++) {

@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 自绘图标，来源是主仓库 docs/效果图 里的 HTML -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <path
+        android:pathData="M9.5 10a2.5 2.5 0 1 0 5 0a2.5 2.5 0 1 0 -5 0z"
+        android:strokeWidth="1.8"
+        android:strokeColor="#FFFFFFFF"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round" />
+    <path
+        android:pathData="M7.8 17a4.2 4.2 0 0 1 8.4 0"
+        android:strokeWidth="1.8"
+        android:strokeColor="#FFFFFFFF"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round" />
+    <path
+        android:pathData="M6 18.5h0.01M3.598 15.018h0.01M3.052 10.823h0.01M4.483 6.843h0.01M7.574 3.955h0.01M11.643 2.799h0.01M15.791 3.629h0.01M19.101 6.263h0.01M20.843 10.118h0.01M20.631 14.342h0.01M18.512 18.004h0.01"
+        android:strokeWidth="2"
+        android:strokeColor="#FFFFFFFF"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round" />
+</vector>

@@ -1296,7 +1296,11 @@ public abstract class OomAdjuster {
                         // This process is a cached process holding activities...
                         // assign it the next cached value for that type, and then
                         // step that cached level.
-                        final int rawAdj = curCachedAdj + curCachedImpAdj;
+                        final int baseAdj = curCachedAdj + curCachedImpAdj;
+                        final int rawAdj = connectionGroup != 0 || psr.hasBindAboveClient()
+                                || app.getCurProcState() != PROCESS_STATE_CACHED_ACTIVITY
+                                ? baseAdj : com.android.server.am.TombstoneController.adjustCachedUi(
+                                        app, baseAdj, isLastMemoryLevelNormal());
                         app.setCurRawAdj(rawAdj);
                         app.setCurAdj(
                                 applyBindAboveClientToAdj(psr.hasBindAboveClient(), rawAdj));
@@ -2677,18 +2681,8 @@ public abstract class OomAdjuster {
      * {@link #getCpuCapabilitiesFromClient}).
      */
     public static boolean getFreezePolicy(ProcessRecordInternal proc) {
-        final int extPolicy = com.android.server.am.TombstoneController.evaluateFreezePolicy(proc);
-        if (extPolicy == com.android.server.am.TombstoneController.POLICY_NEVER_FREEZE) {
-            return false;
-        }
-        if (extPolicy == com.android.server.am.TombstoneController.POLICY_FORCE_FREEZE) {
-            return true;
-        }
-        if ((proc.getCurCapability() & ALL_CPU_TIME_CAPABILITIES) != 0) {
-            return false;
-        }
-        // Default, freeze a process.
-        return true;
+        return com.android.server.am.TombstoneController.canFreeze(proc,
+                (proc.getCurCapability() & ALL_CPU_TIME_CAPABILITIES) != 0);
     }
 
     /**

@@ -806,6 +806,7 @@ public class CachedAppOptimizer {
     @NeverCompile
     void dumpFreezer(PrintWriter pw) {
         pw.println("Freezer settings");
+        pw.println("  " + TombstoneController.diagnostics());
         synchronized (mPhenotypeFlagLock) {
             pw.println("  " + KEY_USE_FREEZER + "=" + mUseFreezer);
             pw.println("  " + KEY_FREEZER_STATSD_SAMPLE_RATE + "=" + mFreezerStatsdSampleRate);
@@ -1358,7 +1359,8 @@ public class CachedAppOptimizer {
 
     @GuardedBy({"mAm", "mProcLock"})
     void freezeAppAsyncLSP(ProcessRecord app) {
-        freezeAppAsyncLSP(app, updateEarliestFreezableTime(app, mFreezerDebounceTimeout));
+        freezeAppAsyncLSP(app, updateEarliestFreezableTime(app,
+                TombstoneController.freezeDelay(app.uid, mFreezerDebounceTimeout)));
     }
 
     @GuardedBy({"mAm", "mProcLock"})
@@ -2530,6 +2532,11 @@ public class CachedAppOptimizer {
                     return;
                 }
                 opt.setPendingFreeze(false);
+                if (!opt.isFreezeSticky() && TombstoneController.shouldRecheck(proc.uid)
+                        && !OomAdjuster.getFreezePolicy(proc)) {
+                    reportProcessFreezableChangedLocked(proc);
+                    return;
+                }
                 pid = proc.getPid();
 
                 if (mFreezerOverride) {
