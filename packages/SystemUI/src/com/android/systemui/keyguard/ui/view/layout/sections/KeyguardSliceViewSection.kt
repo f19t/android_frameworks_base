@@ -61,18 +61,20 @@ constructor(
     val aodBurnInViewModel: AodBurnInViewModel,
     val keyguardSmartspaceViewModel: KeyguardSmartspaceViewModel,
 ) : KeyguardSection() {
+    /** 日期改由 ext/lockscreen/LockscreenSection 显示，它使用同一个 view id。 */
+    private val replacedByExt = true
     private lateinit var sliceView: KeyguardSliceView
     private var disposableHandle: DisposableHandle? = null
 
     override fun addViews(constraintLayout: ConstraintLayout) {
-        if (smartspaceController.isEnabled) return
+        if (replacedByExt || smartspaceController.isEnabled) return
         sliceView =
             layoutInflater.inflate(R.layout.keyguard_slice_view, null, false) as KeyguardSliceView
         constraintLayout.addView(sliceView)
     }
 
     override fun bindData(constraintLayout: ConstraintLayout) {
-        if (smartspaceController.isEnabled) return
+        if (replacedByExt || smartspaceController.isEnabled) return
         val controller =
             KeyguardSliceViewController(
                 handler,
@@ -99,7 +101,7 @@ constructor(
     }
 
     override fun applyConstraints(constraintSet: ConstraintSet) {
-        if (smartspaceController.isEnabled) return
+        if (replacedByExt || smartspaceController.isEnabled) return
         val dateWeatherPaddingStart = KeyguardSmartspaceViewModel.getDateWeatherStartMargin(context)
         constraintSet.apply {
             connect(

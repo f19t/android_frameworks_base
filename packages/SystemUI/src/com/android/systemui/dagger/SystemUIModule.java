@@ -327,6 +327,7 @@ import javax.inject.Named;
         LowLightModule.class,
         LowLightClockModule.class,
         PerDisplayRepositoriesModule.class,
+        com.android.systemui.ext.lockscreen.ExtLockscreenModule.class,
         com.android.systemui.ext.notification.ExtNotificationStyleModule.class,
         com.android.systemui.ext.statusbar.ExtStatusBarDuoModule.class,
         com.android.systemui.ext.sidebar.ExtSidebarModule.class,

@@ -42,6 +42,7 @@ import com.android.systemui.common.shared.model.Icon
 import com.android.systemui.common.ui.binder.IconViewBinder
 import com.android.systemui.common.ui.view.updateLongClickListener
 import com.android.systemui.dagger.SysUISingleton
+import com.android.systemui.ext.lockscreen.LockscreenButtons
 import com.android.systemui.keyguard.ui.viewmodel.KeyguardQuickAffordanceHapticViewModel
 import com.android.systemui.keyguard.ui.viewmodel.KeyguardQuickAffordanceViewModel
 import com.android.systemui.lifecycle.repeatWhenAttached
@@ -101,7 +102,11 @@ constructor(
 
         val disposableHandle =
             view.repeatWhenAttached {
-                if (enableLockscreenBlur() && view.background !is LayerDrawable) {
+                if (
+                    enableLockscreenBlur() &&
+                        view.background !is LayerDrawable &&
+                        !LockscreenButtons.isApplied(view)
+                ) {
                     val blurDrawable =
                         view.viewRootImpl.createBackgroundBlurDrawable().apply {
                             setCornerRadius(cornerRadius)
@@ -238,6 +243,7 @@ constructor(
             view,
             windowRootViewBlurInteractor.isBlurCurrentlySupported.value,
         )
+        LockscreenButtons.apply(view, viewModel.isActivated)
 
         view
             .animate()
