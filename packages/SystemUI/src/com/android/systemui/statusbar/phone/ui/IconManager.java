@@ -44,6 +44,7 @@ import com.android.systemui.statusbar.phone.DemoStatusIcons;
 import com.android.systemui.statusbar.phone.StatusBarIconHolder;
 import com.android.systemui.statusbar.phone.StatusBarIconHolder.BindableIconHolder;
 import com.android.systemui.statusbar.phone.StatusBarLocation;
+import com.android.systemui.statusbar.phone.StatusIconContainer;
 import com.android.systemui.statusbar.pipeline.mobile.StatusBarMobileIconKairos;
 import com.android.systemui.statusbar.pipeline.mobile.ui.MobileUiAdapter;
 import com.android.systemui.statusbar.pipeline.mobile.ui.MobileUiAdapterKairos;
@@ -144,6 +145,12 @@ public class IconManager implements DemoModeCommandReceiver {
     /** Sets the list of slots that should be blocked from showing in the status bar. */
     public void setBlockList(@Nullable List<String> blockList) {
         Assert.isMainThread();
+        // Wi-Fi、移动信号等新式图标创建时不看屏蔽名单，要由容器按槽位隐藏
+        if (mGroup instanceof StatusIconContainer) {
+            StatusIconContainer container = (StatusIconContainer) mGroup;
+            container.removeIgnoredSlots(mBlockList);
+            container.addIgnoredSlots(blockList);
+        }
         mBlockList.clear();
         mBlockList.addAll(blockList);
         if (mController != null) {
