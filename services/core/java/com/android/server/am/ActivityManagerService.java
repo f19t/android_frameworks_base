@@ -20436,8 +20436,7 @@ public class ActivityManagerService extends IActivityManager.Stub
 
             if (freezePolicy) {
                 if (!com.android.server.notification.Flags.allowFreezingIdleNls()
-                        && newOomAdj < CACHED_APP_MIN_ADJ
-                        && !TombstoneController.isStrictUid(app.uid)) {
+                        && newOomAdj < CACHED_APP_MIN_ADJ) {
                     Slog.wtfStack(TAG, "Unexpected non-cached process may get frozen soon: "
                             + " name: " + app.processName
                             + " newOomAdj: " + newOomAdj
@@ -20454,11 +20453,7 @@ public class ActivityManagerService extends IActivityManager.Stub
                             + " curSchedGroup: " + app.getCurrentSchedulingGroup());
                 }
                 // This process should be frozen.
-                final long tombstoneDelayMs =
-                        TombstoneController.getStrictFreezeDelayMs((ProcessRecord) app);
-                if (tombstoneDelayMs > 0 && !app.isFrozen() && !app.isPendingFreeze()) {
-                    mCachedAppOptimizer.freezeAppAsyncLSP((ProcessRecord) app, tombstoneDelayMs);
-                } else if (immediate && !app.isFrozen()) {
+                if (immediate && !app.isFrozen() && !TombstoneController.isStrictUid(app.uid)) {
                     // And it will be frozen immediately.
                     mCachedAppOptimizer.freezeAppAsyncAtEarliestLSP((ProcessRecord) app);
                 } else if (!app.isFrozen() && !app.isPendingFreeze()) {

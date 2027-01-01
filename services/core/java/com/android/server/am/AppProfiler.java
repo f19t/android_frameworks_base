@@ -1395,7 +1395,9 @@ public class AppProfiler {
                     SystemClock.uptimeMillis() /* re-acquire the time within the lock */);
         }
 
+        final boolean levelChanged = mLastMemoryLevel != memFactor;
         mLastMemoryLevel = memFactor;
+        if (levelChanged) TombstoneController.onMemoryLevelChanged();
         mLastNumProcesses = mService.mProcessList.getLruSizeLOSP();
 
         // Dispatch UI_HIDDEN to processes that need it

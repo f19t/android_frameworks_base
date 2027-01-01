@@ -129,7 +129,6 @@ public class BroadcastSkipPolicy {
             return "Association not allowed: broadcasting "
                     + broadcastDescription(r, component);
         }
-        PushController.noteBroadcast(r.callerPackage, r.intent, receiverUid);
         if (!mService.mIntentFirewall.checkBroadcast(r.intent, r.callingUid,
                 r.callingPid, r.resolvedType, receiverUid)) {
             return "Firewall blocked: broadcasting "
@@ -336,6 +335,7 @@ public class BroadcastSkipPolicy {
             }
         }
 
+        if (!preflight) PushController.noteBroadcast(r.callerPackage, r.intent, receiverUid);
         return null;
     }
 

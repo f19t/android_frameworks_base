@@ -16,6 +16,7 @@
 
 package com.android.server.am;
 
+import android.Manifest;
 import android.annotation.NonNull;
 import android.annotation.Nullable;
 import android.app.ActivityManager;
@@ -28,7 +29,6 @@ import android.content.Context;
 import android.content.Intent;
 import android.content.IntentFilter;
 import android.content.pm.PackageManager;
-import android.content.pm.ServiceInfo;
 import android.database.ContentObserver;
 import android.media.AudioManager;
 import android.media.AudioPlaybackConfiguration;
@@ -66,6 +66,7 @@ import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -85,7 +86,6 @@ public final class TombstoneController extends ITombstoneManager.Stub {
 
     public static final int POLICY_NEVER_FREEZE = -1;
     public static final int POLICY_DEFAULT = 0;
-    public static final int POLICY_FORCE_FREEZE = 1;
 
     public static final int FREEFORM_STATE_NONE = 0;
     public static final int FREEFORM_STATE_VISIBLE = 1;
@@ -102,17 +102,6 @@ public final class TombstoneController extends ITombstoneManager.Stub {
     private static final int MAX_DELAY_SEC = 300;
     private static final long BLOCK_DEBOUNCE_MS = 1000L;
     private static final long SAVE_THROTTLE_MS = 10_000L;
-
-    /** 严格档仍需豁免的前台服务类型（播放、通话、导航、录音、相机、下载/同步、投屏、外设）。 */
-    private static final int EXEMPT_FGS_TYPES =
-            ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK
-                    | ServiceInfo.FOREGROUND_SERVICE_TYPE_PHONE_CALL
-                    | ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION
-                    | ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE
-                    | ServiceInfo.FOREGROUND_SERVICE_TYPE_CAMERA
-                    | ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC
-                    | ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION
-                    | ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE;
 
     /** 不允许设为严格档、且作为发起方始终放行的关键包名。 */
     private static final Set<String> HARD_EXEMPT_PACKAGES = new ArraySet<>(Arrays.asList(
@@ -131,7 +120,10 @@ public final class TombstoneController extends ITombstoneManager.Stub {
     private static volatile SparseIntArray sUidTiers = new SparseIntArray();
     private static volatile Map<Integer, AppKey> sUidToKey = Collections.emptyMap();
     private static volatile String sDefaultImePackage = null;
-    private static final Set<Integer> sActiveAudioUids = ConcurrentHashMap.newKeySet();
+    private static volatile Set<Integer> sActiveAudioUids = Collections.emptySet();
+    private static volatile SparseIntArray sUidMemory = new SparseIntArray();
+    // Accessed under AMS lock only. One timeout per recently used, protected main process.
+    private final Map<Integer, Long> mKeepDeadlines = new HashMap<>();
     private static final Set<Integer> sFreeformVisibleUids = ConcurrentHashMap.newKeySet();
     private static final ConcurrentHashMap<Integer, Long> sEdgeDockDeadlinesMs =
             new ConcurrentHashMap<>();
@@ -156,6 +148,12 @@ public final class TombstoneController extends ITombstoneManager.Stub {
     private int mStrictDelaySec = DEFAULT_STRICT_DELAY_SEC;
     @GuardedBy("mLock")
     private final ArrayMap<AppKey, Integer> mTiers = new ArrayMap<>();
+    @GuardedBy("mLock")
+    private final ArrayMap<AppKey, Integer> mMemory = new ArrayMap<>();
+    @GuardedBy("mLock")
+    private final ArrayMap<AppKey, Long> mLastFailure = new ArrayMap<>();
+    @GuardedBy("mLock")
+    private final Set<AppKey> mDowngraded = new ArraySet<>();
     @GuardedBy("mLock")
     private final ArrayMap<AppKey, Integer> mSavedCounts = new ArrayMap<>();
     @GuardedBy("mLock")
@@ -195,6 +193,7 @@ public final class TombstoneController extends ITombstoneManager.Stub {
         SystemProperties.set(SYS_PROP, "1");
         synchronized (mLock) {
             loadLocked(mOwnerUserId);
+            updateDefaultImeLocked();
             rebuildSnapshotLocked();
         }
 
@@ -203,8 +202,8 @@ public final class TombstoneController extends ITombstoneManager.Stub {
             @Override
             public void onChange(boolean selfChange) {
                 synchronized (mLock) {
-                    rebuildSnapshotLocked();
                     updateDefaultImeLocked();
+                    rebuildSnapshotLocked();
                 }
                 scheduleReevaluateFreeze();
             }
@@ -216,10 +215,6 @@ public final class TombstoneController extends ITombstoneManager.Stub {
         resolver.registerContentObserver(
                 Settings.Secure.getUriFor(Settings.Secure.DEFAULT_INPUT_METHOD),
                 false, observer, UserHandle.USER_ALL);
-
-        synchronized (mLock) {
-            updateDefaultImeLocked();
-        }
 
         registerAudioPlaybackCallback();
         registerPackageReceiver();
@@ -241,100 +236,182 @@ public final class TombstoneController extends ITombstoneManager.Stub {
                         }
                     }
                 }
-                sActiveAudioUids.clear();
-                sActiveAudioUids.addAll(next);
+                if (!next.equals(sActiveAudioUids)) {
+                    sActiveAudioUids = next;
+                    if (sActive) scheduleReevaluateFreeze();
+                }
             }
         }, mBgHandler);
     }
 
     private void registerPackageReceiver() {
         final IntentFilter filter = new IntentFilter(Intent.ACTION_PACKAGE_REMOVED);
+        filter.addAction(Intent.ACTION_PACKAGE_ADDED);
         filter.addDataScheme("package");
         mContext.registerReceiverAsUser(new BroadcastReceiver() {
             @Override
             public void onReceive(Context context, Intent intent) {
-                if (intent.getBooleanExtra(Intent.EXTRA_REPLACING, false)) {
+                if (Intent.ACTION_PACKAGE_REMOVED.equals(intent.getAction())
+                        && intent.getBooleanExtra(Intent.EXTRA_REPLACING, false)) {
                     return;
                 }
                 final Uri data = intent.getData();
                 if (data == null) return;
                 final String pkg = data.getSchemeSpecificPart();
-                final int userId = getSendingUserId();
+                final int uid = intent.getIntExtra(Intent.EXTRA_UID, -1);
+                if (uid < 0) return;
+                final int userId = UserHandle.getUserId(uid);
                 if (pkg == null) return;
                 synchronized (mLock) {
                     final AppKey key = new AppKey(pkg, userId);
-                    final boolean changed = mTiers.remove(key) != null
-                            | mSavedCounts.remove(key) != null;
-                    if (changed) {
-                        rebuildSnapshotLocked();
-                        scheduleSaveLocked(SAVE_THROTTLE_MS);
+                    if (!mTiers.containsKey(key) && !mMemory.containsKey(key)
+                            && !mSavedCounts.containsKey(key) && !mLastFailure.containsKey(key)) {
+                        return;
                     }
+                    if (Intent.ACTION_PACKAGE_REMOVED.equals(intent.getAction())) {
+                        mTiers.remove(key);
+                        mMemory.remove(key);
+                        mLastFailure.remove(key);
+                        mDowngraded.remove(key);
+                        mSavedCounts.remove(key);
+                        sBlockedCounts.remove(uid);
+                        sLastBlockTimeMs.remove(uid);
+                        sFreeformVisibleUids.remove(uid);
+                        sEdgeDockDeadlinesMs.remove(uid);
+                        scheduleSaveLocked(0);
+                    }
+                    rebuildSnapshotLocked();
                 }
+                scheduleReevaluateFreeze();
             }
         }, UserHandle.ALL, filter, null, mBgHandler);
     }
 
-    /**
-     * 供 {@link com.android.server.am.psc.OomAdjuster#getFreezePolicy} 调用的无锁快速路径。
-     */
+    /** Only veto freezing. Android owns the final CPU-capability and dependency checks. */
     public static int evaluateFreezePolicy(@Nullable ProcessRecordInternal proc) {
-        if (!sActive || !(proc instanceof ProcessRecord pr)) {
-            return POLICY_DEFAULT;
-        }
+        if (!sActive || !(proc instanceof ProcessRecord pr)) return POLICY_DEFAULT;
         final int uid = pr.uid;
-        if (uid < Process.FIRST_APPLICATION_UID) {
-            return POLICY_DEFAULT;
-        }
         final int tier = sUidTiers.get(uid, TombstoneApp.TIER_DEFAULT);
-        if (tier == TombstoneApp.TIER_UNRESTRICTED) {
+        if (tier == TombstoneApp.TIER_UNRESTRICTED || isFreeformExemptUid(uid)) {
             return POLICY_NEVER_FREEZE;
         }
-        if (tier != TombstoneApp.TIER_STRICT) {
-            return POLICY_DEFAULT;
+        if (tier != TombstoneApp.TIER_STRICT) return POLICY_DEFAULT;
+        if (pr.isPersistent() || pr.isDebugging() || pr.hasActiveInstrumentation()
+                || pr.getHasForegroundActivities() || pr.getHasTopUi() || pr.getHasOverlayUi()
+                || pr.getCurAdj() < Constants.CACHED_APP_MIN_ADJ
+                || pr.getReceivers().isReceivingBroadcast()
+                || pr.getServices().hasExecutingServices() || pr.getServices().hasForegroundServices()
+                || (pr.getUidRecord() != null && pr.getUidRecord().isCurAllowListed())
+                || isProtectedUid(uid) || Objects.equals(pr.getPackageName(), sDefaultImePackage)) {
+            return POLICY_NEVER_FREEZE;
         }
+        for (int i = pr.getServices().numberOfRunningServices() - 1; i >= 0; --i) {
+            final String permission = pr.getServices().getRunningServiceAt(i).permission;
+            if (Manifest.permission.BIND_VPN_SERVICE.equals(permission)
+                    || Manifest.permission.BIND_ACCESSIBILITY_SERVICE.equals(permission)) {
+                return POLICY_NEVER_FREEZE;
+            }
+        }
+        return POLICY_DEFAULT;
+    }
 
-        // 严格档安全豁免：系统常驻、调试中、可见/顶层/悬浮窗/小窗、正在出声、豁免类前台服务、默认输入法与白名单包。
-        if (pr.isPersistent() || pr.isDebugging()) {
-            return POLICY_DEFAULT;
-        }
-        if (pr.getProcState() <= ActivityManager.PROCESS_STATE_TOP
-                || pr.getCurAdj() <= Constants.VISIBLE_APP_ADJ
-                || pr.getHasTopUi()
-                || pr.getHasOverlayUi()) {
-            return POLICY_DEFAULT;
-        }
-        if (sActiveAudioUids.contains(uid)) {
-            return POLICY_DEFAULT;
-        }
-        if (PushController.isTemporarilyUnfrozen(uid)) {
-            return POLICY_DEFAULT;
-        }
-        if (isFreeformExemptUid(uid)) {
-            return POLICY_NEVER_FREEZE;
-        }
-        if (pr.mServices != null && pr.mServices.hasForegroundServices()
-                && (pr.mServices.getForegroundServiceTypes() & EXEMPT_FGS_TYPES) != 0) {
-            return POLICY_DEFAULT;
-        }
-        final String imePkg = sDefaultImePackage;
-        final AppKey key = sUidToKey.get(uid);
-        if (key != null && (HARD_EXEMPT_PACKAGES.contains(key.packageName)
-                || Objects.equals(key.packageName, imePkg))) {
-            return POLICY_DEFAULT;
-        }
-        return POLICY_FORCE_FREEZE;
+    private static boolean isProtectedUid(int uid) {
+        return sActiveAudioUids.contains(uid) || isFreeformExemptUid(uid)
+                || PushController.isTemporarilyUnfrozen(uid);
     }
 
     public static boolean isStrictUid(int uid) {
-        return sActive && uid >= Process.FIRST_APPLICATION_UID
-                && sUidTiers.get(uid, TombstoneApp.TIER_DEFAULT) == TombstoneApp.TIER_STRICT;
+        return sActive && sUidTiers.get(uid, TombstoneApp.TIER_DEFAULT)
+                == TombstoneApp.TIER_STRICT;
     }
 
-    public static long getStrictFreezeDelayMs(@NonNull ProcessRecord pr) {
-        if (isStrictUid(pr.uid) && pr.getCurAdj() < Constants.CACHED_APP_MIN_ADJ) {
-            return sStrictDelayMs;
+    public static boolean canFreeze(ProcessRecordInternal proc, boolean nativeCpuRequired) {
+        return TombstonePolicy.canFreeze(nativeCpuRequired,
+                evaluateFreezePolicy(proc) == POLICY_NEVER_FREEZE);
+    }
+
+    static String diagnostics() {
+        return "ext_tombstone_v2 active=" + sActive + " chain=" + (sActive && sChainBlockEnabled)
+                + " delayMs=" + sStrictDelayMs + " freezeRules=" + sUidTiers.size()
+                + " memoryRules=" + sUidMemory.size();
+    }
+
+    static boolean shouldRecheck(int uid) {
+        return sActive && (sUidTiers.indexOfKey(uid) >= 0 || isFreeformExemptUid(uid));
+    }
+
+    static long freezeDelay(int uid, long nativeDelay) {
+        return TombstonePolicy.freezeDelay(isStrictUid(uid), nativeDelay, sStrictDelayMs);
+    }
+
+    /** PushController calls after validating the sender. No binder or PM calls on this path. */
+    public static void onPushWindow(int uid) {
+        final TombstoneController inst = sInstance;
+        if (inst == null || !isStrictUid(uid)) return;
+        inst.scheduleReevaluateFreeze();
+        inst.mBgHandler.postDelayed(inst::scheduleReevaluateFreeze,
+                PushController.TEMP_UNFREEZE_DURATION_MS);
+    }
+
+    static void onMemoryLevelChanged() {
+        final TombstoneController inst = sInstance;
+        if (inst != null && sActive && sUidMemory.size() != 0) inst.scheduleReevaluateFreeze();
+    }
+
+    /** Called under the AMS lock only for cached UI processes with no connection grouping. */
+    public static int adjustCachedUi(ProcessRecordInternal proc, int adj, boolean normal) {
+        final TombstoneController inst = sInstance;
+        if (inst == null || !sActive) return adj;
+        final int uid = proc.uid;
+        final int policy = sUidMemory.get(uid, TombstoneApp.MEMORY_DEFAULT);
+        if (policy == TombstoneApp.MEMORY_DEFAULT || uid != proc.getApplicationUid()
+                || !proc.processName.equals(proc.getPackageName())) return adj;
+        final long now = SystemClock.uptimeMillis();
+        final long remaining = TombstonePolicy.remainingMs(proc.getLastTopTime(), now);
+        final int result = TombstonePolicy.cachedAdj(adj, Constants.CACHED_APP_MIN_ADJ,
+                Constants.CACHED_APP_MAX_ADJ, policy == TombstoneApp.MEMORY_KEEP,
+                policy == TombstoneApp.MEMORY_RECLAIM, normal, remaining, proc.getLastRss());
+        if (result < adj && inst.mKeepDeadlines.getOrDefault(uid, 0L) <= now) {
+            // Re-evaluate at expiry even if the user does nothing. A new visit refreshes the
+            // last-top timestamp, so an older timeout can only cause another evaluation.
+            inst.mKeepDeadlines.put(uid, now + remaining);
+            inst.mAm.mHandler.postDelayed(() -> {
+                synchronized (inst.mAm) {
+                    inst.mKeepDeadlines.remove(uid);
+                }
+                if (sActive) inst.scheduleReevaluateFreeze();
+            }, remaining);
         }
-        return 0L;
+        return result;
+    }
+
+    /** One notification per actual kill, independent of the optional statistics service. */
+    static void onFreezerKill(ProcessRecord proc) {
+        final TombstoneController inst = sInstance;
+        final int uid = proc.uid;
+        if (inst == null || !isStrictUid(uid)) return;
+        final AppKey key = sUidToKey.get(uid);
+        if (key == null || !key.packageName.equals(proc.getPackageName())) return;
+        final long now = System.currentTimeMillis();
+        inst.mBgHandler.post(() -> {
+            synchronized (inst.mLock) {
+                if (!isStrictUid(uid) || !key.equals(sUidToKey.get(uid))) return;
+                final Long previous = inst.mLastFailure.put(key, now);
+                if (previous != null && TombstonePolicy.repeatedFailure(previous, now)) {
+                    inst.syncLiveCountsLocked();
+                    inst.mTiers.remove(key);
+                    inst.mDowngraded.add(key);
+                    inst.rebuildSnapshotLocked();
+                    inst.scheduleReevaluateFreeze();
+                }
+                inst.scheduleSaveLocked(0);
+            }
+        });
+    }
+
+    private static boolean isAllowlisted(ActivityManagerService am, int uid) {
+        final UidRecord record = am.mProcessList.getUidRecordLOSP(uid);
+        return record != null && record.isCurAllowListed();
     }
 
     /**
@@ -345,9 +422,7 @@ public final class TombstoneController extends ITombstoneManager.Stub {
             @NonNull ActivityManagerService am,
             @Nullable String pkg1, int uid1,
             @Nullable String pkg2, int uid2) {
-        if (uid1 == uid2
-                || uid1 < Process.FIRST_APPLICATION_UID
-                || uid2 < Process.FIRST_APPLICATION_UID) {
+        if (uid1 == uid2 || !UserHandle.isApp(uid1) || !UserHandle.isApp(uid2)) {
             return true;
         }
         // 选了 FCM 或不使用小米推送的应用，与 xmsf 互相不能连接。
@@ -369,7 +444,7 @@ public final class TombstoneController extends ITombstoneManager.Stub {
             }
             return true;
         }
-        if (!sActive || !sChainBlockEnabled) {
+        if (!sActive || !sChainBlockEnabled || pkg1 == null || pkg2 == null) {
             return true;
         }
         if (sUidTiers.get(uid2, TombstoneApp.TIER_DEFAULT) != TombstoneApp.TIER_STRICT) {
@@ -380,18 +455,19 @@ public final class TombstoneController extends ITombstoneManager.Stub {
             recordBlockedWakeup(uid2);
             return false;
         }
-        if (pkg1 != null && (HARD_EXEMPT_PACKAGES.contains(pkg1)
-                || Objects.equals(pkg1, sDefaultImePackage))) {
+        if (HARD_EXEMPT_PACKAGES.contains(pkg1) || Objects.equals(pkg1, sDefaultImePackage)) {
             return true;
         }
-        if (pkg2 != null && (HARD_EXEMPT_PACKAGES.contains(pkg2)
-                || Objects.equals(pkg2, sDefaultImePackage))) {
+        if (HARD_EXEMPT_PACKAGES.contains(pkg2) || Objects.equals(pkg2, sDefaultImePackage)) {
             return true;
         }
         final int callerState = am.getUidStateLocked(uid1);
         final int targetState = am.getUidStateLocked(uid2);
-        if (callerState <= ActivityManager.PROCESS_STATE_IMPORTANT_FOREGROUND
-                || targetState <= ActivityManager.PROCESS_STATE_IMPORTANT_FOREGROUND) {
+        if (!TombstonePolicy.blockChain(
+                callerState > ActivityManager.PROCESS_STATE_IMPORTANT_FOREGROUND,
+                targetState >= ActivityManager.PROCESS_STATE_CACHED_ACTIVITY,
+                isProtectedUid(uid1) || isAllowlisted(am, uid1),
+                isProtectedUid(uid2) || isAllowlisted(am, uid2))) {
             return true;
         }
         recordBlockedWakeup(uid2);
@@ -485,10 +561,13 @@ public final class TombstoneController extends ITombstoneManager.Stub {
             syncLiveCountsLocked();
             final Set<AppKey> keys = new ArraySet<>(mTiers.keySet());
             keys.addAll(mSavedCounts.keySet());
+            keys.addAll(mMemory.keySet());
+            keys.addAll(mLastFailure.keySet());
             for (AppKey key : keys) {
                 final int tier = mTiers.getOrDefault(key, TombstoneApp.TIER_DEFAULT);
                 final int blocked = mSavedCounts.getOrDefault(key, 0);
-                if (tier == TombstoneApp.TIER_DEFAULT && blocked <= 0) {
+                if (tier == TombstoneApp.TIER_DEFAULT && blocked <= 0
+                        && !mMemory.containsKey(key) && !mLastFailure.containsKey(key)) {
                     continue;
                 }
                 final TombstoneApp app = new TombstoneApp();
@@ -496,6 +575,9 @@ public final class TombstoneController extends ITombstoneManager.Stub {
                 app.userId = key.userId;
                 app.tier = tier;
                 app.blockedCount = blocked;
+                app.memoryPolicy = mMemory.getOrDefault(key, TombstoneApp.MEMORY_DEFAULT);
+                app.lastFreezerExitMs = mLastFailure.getOrDefault(key, 0L);
+                app.autoDowngraded = mDowngraded.contains(key);
                 result.add(app);
             }
         }
@@ -513,12 +595,19 @@ public final class TombstoneController extends ITombstoneManager.Stub {
                 && tier != TombstoneApp.TIER_STRICT) {
             throw new IllegalArgumentException("invalid tier: " + tier);
         }
+        if (tier != TombstoneApp.TIER_DEFAULT) requireSinglePackage(packageName, userId);
         if (tier == TombstoneApp.TIER_STRICT && isHardExemptPackage(packageName)) {
             throw new IllegalArgumentException("package is exempt from strict tier: "
                     + packageName);
         }
         synchronized (mLock) {
             final AppKey key = new AppKey(packageName, userId);
+            syncLiveCountsLocked();
+            if (tier != mTiers.getOrDefault(key, TombstoneApp.TIER_DEFAULT)
+                    || mDowngraded.contains(key)) {
+                mLastFailure.remove(key);
+                mDowngraded.remove(key);
+            }
             if (tier == TombstoneApp.TIER_DEFAULT) {
                 mTiers.remove(key);
             } else {
@@ -528,6 +617,34 @@ public final class TombstoneController extends ITombstoneManager.Stub {
             scheduleSaveLocked(0L);
         }
         scheduleReevaluateFreeze();
+    }
+
+    @Override
+    public boolean setMemoryPolicy(String packageName, int userId, int policy) {
+        enforceCallerAndGetOwner();
+        if (packageName == null || packageName.isEmpty() || userId < 0
+                || (policy != TombstoneApp.MEMORY_DEFAULT && policy != TombstoneApp.MEMORY_KEEP
+                && policy != TombstoneApp.MEMORY_RECLAIM)) {
+            throw new IllegalArgumentException("Invalid memory policy");
+        }
+        if (policy != TombstoneApp.MEMORY_DEFAULT) requireSinglePackage(packageName, userId);
+        final AppKey key = new AppKey(packageName, userId);
+        synchronized (mLock) {
+            if (policy == TombstoneApp.MEMORY_KEEP) {
+                int count = 0;
+                for (int i = 0; i < mMemory.size(); ++i) {
+                    if (mMemory.valueAt(i) == TombstoneApp.MEMORY_KEEP) ++count;
+                }
+                if (!TombstonePolicy.canAddKeep(count,
+                        mMemory.getOrDefault(key, 0) == TombstoneApp.MEMORY_KEEP)) return false;
+            }
+            if (policy == TombstoneApp.MEMORY_DEFAULT) mMemory.remove(key);
+            else mMemory.put(key, policy);
+            rebuildSnapshotLocked();
+            scheduleSaveLocked(0L);
+        }
+        scheduleReevaluateFreeze();
+        return true;
     }
 
     @Override
@@ -599,6 +716,24 @@ public final class TombstoneController extends ITombstoneManager.Stub {
         scheduleReevaluateFreeze();
     }
 
+    // A per-package switch cannot safely change the behavior of another package sharing a UID.
+    private void requireSinglePackage(String packageName, int userId) {
+        final long identity = Binder.clearCallingIdentity();
+        try {
+            final PackageManager pm = mContext.getPackageManager();
+            final int uid = pm.getPackageUidAsUser(packageName, 0, userId);
+            final String[] names = pm.getPackagesForUid(uid);
+            if (!UserHandle.isApp(uid) || userId != UserHandle.getUserId(uid) || names == null
+                    || names.length != 1 || !packageName.equals(names[0])) {
+                throw new IllegalArgumentException("Package needs a dedicated application UID");
+            }
+        } catch (PackageManager.NameNotFoundException e) {
+            throw new IllegalArgumentException("Unknown application", e);
+        } finally {
+            Binder.restoreCallingIdentity(identity);
+        }
+    }
+
     private boolean isHardExemptPackage(String packageName) {
         return HARD_EXEMPT_PACKAGES.contains(packageName)
                 || Objects.equals(packageName, sDefaultImePackage);
@@ -645,14 +780,22 @@ public final class TombstoneController extends ITombstoneManager.Stub {
         final SparseIntArray nextTiers = new SparseIntArray();
         final Map<Integer, AppKey> nextUidMap = new ArrayMap<>();
         final PackageManager pm = mContext.getPackageManager();
-        for (int i = 0; i < mTiers.size(); i++) {
-            final AppKey key = mTiers.keyAt(i);
-            final int tier = mTiers.valueAt(i);
+        final SparseIntArray memory = new SparseIntArray();
+        final Set<AppKey> keys = new ArraySet<>(mTiers.keySet());
+        keys.addAll(mMemory.keySet());
+        for (AppKey key : keys) {
+            final int tier = mTiers.getOrDefault(key, TombstoneApp.TIER_DEFAULT);
             final long token = Binder.clearCallingIdentity();
             try {
                 final int uid = pm.getPackageUidAsUser(key.packageName, 0, key.userId);
-                if (uid >= Process.FIRST_APPLICATION_UID) {
-                    nextTiers.put(uid, tier);
+                final String[] packages = pm.getPackagesForUid(uid);
+                if (UserHandle.isApp(uid) && packages != null && packages.length == 1
+                        && packages[0].equals(key.packageName)) {
+                    if (tier != TombstoneApp.TIER_DEFAULT
+                            && !(tier == TombstoneApp.TIER_STRICT && isHardExemptPackage(key.packageName))) {
+                        nextTiers.put(uid, tier);
+                    }
+                    if (mMemory.containsKey(key)) memory.put(uid, mMemory.get(key));
                     nextUidMap.put(uid, key);
                     final Integer saved = mSavedCounts.get(key);
                     if (saved != null && saved > 0) {
@@ -665,6 +808,7 @@ public final class TombstoneController extends ITombstoneManager.Stub {
                 Binder.restoreCallingIdentity(token);
             }
         }
+        sUidMemory = memory;
         sUidTiers = nextTiers;
         sUidToKey = nextUidMap;
     }
@@ -683,12 +827,16 @@ public final class TombstoneController extends ITombstoneManager.Stub {
         }
     }
 
+    private final Runnable mReevaluate = this::reevaluate;
+
+    private void reevaluate() {
+        synchronized (mAm) {
+            mAm.updateOomAdjLocked(ActivityManagerInternal.OOM_ADJ_REASON_NONE);
+        }
+    }
+
     private void scheduleReevaluateFreeze() {
-        mAm.mHandler.post(() -> {
-            synchronized (mAm) {
-                mAm.updateOomAdjLocked(ActivityManagerInternal.OOM_ADJ_REASON_NONE);
-            }
-        });
+        if (!mAm.mHandler.hasCallbacks(mReevaluate)) mAm.mHandler.post(mReevaluate);
     }
 
     private File getStoreFile(int userId) {
@@ -734,6 +882,9 @@ public final class TombstoneController extends ITombstoneManager.Stub {
     private void loadLocked(int userId) {
         mOwnerUserId = userId;
         mTiers.clear();
+        mMemory.clear();
+        mLastFailure.clear();
+        mDowngraded.clear();
         mSavedCounts.clear();
         final AtomicFile file = new AtomicFile(getStoreFile(userId));
         try {
@@ -755,6 +906,15 @@ public final class TombstoneController extends ITombstoneManager.Stub {
                     final int tier = obj.optInt("tier", TombstoneApp.TIER_DEFAULT);
                     final int blocked = Math.max(0, obj.optInt("blocked", 0));
                     final AppKey key = new AppKey(pkg, u);
+                    final int memory = obj.optInt("memory", TombstoneApp.MEMORY_DEFAULT);
+                    if (memory == TombstoneApp.MEMORY_KEEP || memory == TombstoneApp.MEMORY_RECLAIM) {
+                        mMemory.put(key, memory);
+                    }
+                    final long last = obj.optLong("lastFreezerExitMs", 0L);
+                    if (last > 0) {
+                        mLastFailure.put(key, last);
+                        if (obj.optBoolean("downgraded", false)) mDowngraded.add(key);
+                    }
                     if (tier != TombstoneApp.TIER_DEFAULT) {
                         mTiers.put(key, tier);
                     }
@@ -776,14 +936,20 @@ public final class TombstoneController extends ITombstoneManager.Stub {
             final JSONArray apps = new JSONArray();
             final Set<AppKey> keys = new ArraySet<>(mTiers.keySet());
             keys.addAll(mSavedCounts.keySet());
+            keys.addAll(mMemory.keySet());
+            keys.addAll(mLastFailure.keySet());
             for (AppKey key : keys) {
                 final int tier = mTiers.getOrDefault(key, TombstoneApp.TIER_DEFAULT);
                 final int blocked = mSavedCounts.getOrDefault(key, 0);
-                if (tier == TombstoneApp.TIER_DEFAULT && blocked <= 0) continue;
+                if (tier == TombstoneApp.TIER_DEFAULT && blocked <= 0
+                        && !mMemory.containsKey(key) && !mLastFailure.containsKey(key)) continue;
                 apps.put(new JSONObject()
                         .put("package", key.packageName)
                         .put("user", key.userId)
                         .put("tier", tier)
+                        .put("memory", mMemory.getOrDefault(key, TombstoneApp.MEMORY_DEFAULT))
+                        .put("lastFreezerExitMs", mLastFailure.getOrDefault(key, 0L))
+                        .put("downgraded", mDowngraded.contains(key))
                         .put("blocked", blocked));
             }
             return new JSONObject()

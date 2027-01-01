@@ -58,6 +58,7 @@ import android.util.SparseIntArray;
 
 import com.android.internal.R;
 import com.android.internal.annotations.GuardedBy;
+import com.android.server.am.TombstoneController;
 import com.android.internal.os.BackgroundThread;
 
 import org.json.JSONArray;
@@ -407,6 +408,10 @@ public final class PushController extends IPushManager.Stub {
     private void onPackageRemoved(AppKey key) {
         synchronized (mLock) {
             final int uid = sSnapshot.findUid(key);
+            if (uid >= 0) {
+                sTempUnfreezeUntilMs.remove(uid);
+                sLastTempAllowlistMs.remove(uid);
+            }
             final boolean changed = mChannels.remove(key) != null
                     | mPendingAsk.remove(key)
                     | (uid >= 0 && sLastFcmTimeMs.remove(uid) != null);
@@ -569,8 +574,7 @@ public final class PushController extends IPushManager.Stub {
         if (!sActive || !sSnapshot.isDelegateTarget(callerUid, targetPkg, targetUid)) {
             return false;
         }
-        sTempUnfreezeUntilMs.put(
-                targetUid, SystemClock.elapsedRealtime() + TEMP_UNFREEZE_DURATION_MS);
+        openDeliveryWindow(targetUid);
         return true;
     }
 
@@ -596,6 +600,15 @@ public final class PushController extends IPushManager.Stub {
         return channel == CHANNEL_FCM || channel == CHANNEL_OFF;
     }
 
+    private static void openDeliveryWindow(int uid) {
+        final long now = SystemClock.elapsedRealtime();
+        // Keep a bounded window even on a burst. No extra power allowlist for FCM.
+        final Long until = sTempUnfreezeUntilMs.get(uid);
+        if (until != null && until > now) return;
+        sTempUnfreezeUntilMs.put(uid, now + TEMP_UNFREEZE_DURATION_MS);
+        TombstoneController.onPushWindow(uid);
+    }
+
     /** 供 BroadcastSkipPolicy 调用：谷歌服务向应用投递 FCM 消息时记下时间。 */
     public static void noteBroadcast(
             @Nullable String callerPackage, @NonNull Intent intent, int receiverUid) {
@@ -603,6 +616,7 @@ public final class PushController extends IPushManager.Stub {
                 || !ACTION_FCM_RECEIVE.equals(intent.getAction())) {
             return;
         }
+        openDeliveryWindow(receiverUid);
         sLastFcmTimeMs.put(receiverUid, System.currentTimeMillis());
         final PushController controller = sInstance;
         if (controller != null && !controller.mBgHandler.hasCallbacks(controller.mSaveRunnable)) {

@@ -1393,6 +1393,9 @@ class ProcessRecord extends ProcessRecordInternal implements WindowProcessListen
                 mOptRecord.setFrozen(false);
             }
             if (mPid > 0) {
+                if (reasonCode == ApplicationExitInfo.REASON_FREEZER) {
+                    TombstoneController.onFreezerKill(this);
+                }
                 mService.mProcessList.noteAppKill(
                         this, reasonCode, subReason, description, anrInfo);
                 EventLog.writeEvent(EventLogTags.AM_KILL,
