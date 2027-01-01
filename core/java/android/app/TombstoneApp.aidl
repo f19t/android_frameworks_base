@@ -25,11 +25,19 @@ parcelable TombstoneApp {
     const int TIER_UNRESTRICTED = 0;
     /** 跟随系统原生冻结行为。 */
     const int TIER_DEFAULT = 1;
-    /** 严格档：退到后台宽限期后即便挂着前台服务也冻结（保留播放/通话/导航/录音/下载/小窗等豁免）。 */
+    /** 严格档：限制后台关联唤醒，保留平台 CPU 资格检查。 */
     const int TIER_STRICT = 2;
 
     String packageName;
     int userId;
     int tier;
     int blockedCount;
+
+    const int MEMORY_DEFAULT = 0;
+    const int MEMORY_KEEP = 1;
+    const int MEMORY_RECLAIM = 2;
+    int memoryPolicy;
+    /** 最近一次冻结相关退出时间。自动降级后保留到用户重新设置冻结档位。 */
+    long lastFreezerExitMs;
+    boolean autoDowngraded;
 }
