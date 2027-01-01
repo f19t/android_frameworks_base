@@ -264,6 +264,7 @@ import javax.inject.Named;
         InputMethodModule.class,
         KeyEventRepositoryModule.class,
         com.android.systemui.ext.island.ExtIslandModule.class,
+        com.android.systemui.ext.pods.ExtPodsModule.class,
         KeyboardModule.class,
         KeyguardDataQuickAffordanceModule.class,
         LetterboxModule.class,
