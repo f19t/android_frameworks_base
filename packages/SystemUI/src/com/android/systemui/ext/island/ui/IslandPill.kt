@@ -110,11 +110,13 @@ internal fun PillContent(
                 leading.place(padding, (height - leading.height) / 2)
             }
         }
+        // 电量环是圆的，离胶囊右端与上下一样远才匀称
+        val end = if (item.pods?.pill != null) (height - trailing.height) / 2 else padding
         val side = max(leading.width, trailing.width)
         val width = side * 2 + gap.roundToPx() + padding * 2
         layout(width, height) {
             leading.place(padding, (height - leading.height) / 2)
-            trailing.place(width - padding - trailing.width, (height - trailing.height) / 2)
+            trailing.place(width - end - trailing.width, (height - trailing.height) / 2)
         }
     }
 }
@@ -129,6 +131,10 @@ internal fun SecondaryContent(item: IslandItem, modifier: Modifier = Modifier) {
 
 @Composable
 private fun PillLeading(item: IslandItem) {
+    if (item.pods?.pill != null) {
+        PodsPair()
+        return
+    }
     val art = item.media?.artwork
     if (art != null) {
         Image(
@@ -140,7 +146,12 @@ private fun PillLeading(item: IslandItem) {
     } else {
         val shape =
             if (item.icon is IslandIcon.App) Modifier.clip(RoundedCornerShape(6.dp)) else Modifier
-        IslandIconImage(item.icon, item.accentTint, IslandDimens.PillIcon, shape)
+        IslandIconImage(
+            item.icon,
+            item.iconTint ?: item.accentTint,
+            IslandDimens.PillIcon,
+            shape,
+        )
     }
 }
 
@@ -148,7 +159,9 @@ private fun PillLeading(item: IslandItem) {
 private fun PillTrailing(item: IslandItem) {
     val media = item.media
     val trailing = item.trailing
+    val battery = item.pods?.pill
     when {
+        battery != null -> PodsPillBattery(battery)
         media != null -> PlayingBars(media.isPlaying, item.accentTint)
         trailing != null ->
             IslandTextView(

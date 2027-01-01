@@ -1,0 +1,92 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 一只耳机。画的是左耳，从正面看耳塞朝右；右耳左右翻转即可。自绘图标，来源是主仓库 docs/效果图/AirPods灵动岛.html。保留原色，不着色 -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="48dp"
+    android:height="48dp"
+    android:viewportWidth="48"
+    android:viewportHeight="48">
+    <group
+        android:translateX="1.5"
+        android:translateY="-1">
+        <path android:pathData="M15.8 21h7.4v18.3a3.7 3.7 0 0 1 -7.4 0z">
+            <aapt:attr name="android:fillColor">
+                <gradient
+                    android:endX="23.2"
+                    android:endY="0"
+                    android:startX="15.8"
+                    android:startY="0"
+                    android:type="linear">
+                    <item android:color="#FFFFFFFF" android:offset="0" />
+                    <item android:color="#FFF3F5F8" android:offset="0.5" />
+                    <item android:color="#FFB4BBC6" android:offset="1" />
+                </gradient>
+            </aapt:attr>
+        </path>
+        <path
+            android:fillColor="#FFB3BAC5"
+            android:pathData="M15.8 38.7h7.4v0.6a3.7 3.7 0 0 1 -7.4 0z" />
+        <group
+            android:pivotX="20.5"
+            android:pivotY="15.8"
+            android:rotation="24">
+            <path android:pathData="M8.9 15.8a11.6 9.2 0 1 0 23.2 0a11.6 9.2 0 1 0 -23.2 0z">
+                <aapt:attr name="android:fillColor">
+                    <gradient
+                        android:endX="26.3"
+                        android:endY="25"
+                        android:startX="13.5"
+                        android:startY="6.6"
+                        android:type="linear">
+                        <item android:color="#FFFFFFFF" android:offset="0" />
+                        <item android:color="#FFEEF0F4" android:offset="0.55" />
+                        <item android:color="#FFB9C0CB" android:offset="1" />
+                    </gradient>
+                </aapt:attr>
+            </path>
+        </group>
+        <group
+            android:pivotX="15.5"
+            android:pivotY="12.75"
+            android:rotation="-38">
+            <path
+                android:fillColor="#FF23262B"
+                android:pathData="M13.85 11.3h3.3a1.45 1.45 0 0 1 0 2.9h-3.3a1.45 1.45 0 0 1 0 -2.9z" />
+        </group>
+        <!-- 耳塞外面的一圈黑边把它和机身分开，所以只能放在黑底上 -->
+        <group
+            android:pivotX="30.6"
+            android:pivotY="20.8"
+            android:rotation="24">
+            <path
+                android:fillColor="#FF000000"
+                android:pathData="M24.4 20.8a6.2 7.7 0 1 0 12.4 0a6.2 7.7 0 1 0 -12.4 0z" />
+        </group>
+        <group
+            android:pivotX="31.2"
+            android:pivotY="21"
+            android:rotation="24">
+            <path android:pathData="M26.0 21a5.2 6.7 0 1 0 10.4 0a5.2 6.7 0 1 0 -10.4 0z">
+                <aapt:attr name="android:fillColor">
+                    <gradient
+                        android:centerX="30.2"
+                        android:centerY="19"
+                        android:gradientRadius="8.9"
+                        android:type="radial">
+                        <item android:color="#FFC6CCD6" android:offset="0" />
+                        <item android:color="#FF979FAC" android:offset="0.6" />
+                        <item android:color="#FF666E7B" android:offset="1" />
+                    </gradient>
+                </aapt:attr>
+            </path>
+        </group>
+        <group
+            android:pivotX="33"
+            android:pivotY="21.8"
+            android:rotation="24">
+            <path
+                android:fillColor="#FF3A3F48"
+                android:pathData="M31.3 21.8a1.7 3 0 1 0 3.4 0a1.7 3 0 1 0 -3.4 0z" />
+        </group>
+    </group>
+</vector>

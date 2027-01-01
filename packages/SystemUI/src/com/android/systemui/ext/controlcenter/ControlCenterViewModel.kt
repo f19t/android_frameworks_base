@@ -41,6 +41,7 @@ import com.android.systemui.ext.controlcenter.ui.Ringer
 import com.android.systemui.ext.controlcenter.ui.createControlCenterDialog
 import com.android.systemui.ext.media.ExtMedia
 import com.android.systemui.ext.media.ExtMediaSource
+import com.android.systemui.ext.pods.PodsClient
 import com.android.systemui.plugins.ActivityStarter
 import com.android.systemui.plugins.statusbar.StatusBarStateController
 import com.android.systemui.qs.pipeline.domain.interactor.CurrentTilesInteractor
@@ -94,6 +95,7 @@ constructor(
     private val statusBarStateController: StatusBarStateController,
     private val shadeController: Lazy<ShadeController>,
     private val shadeBackAction: Lazy<ShadeBackActionInteractor>,
+    internal val podsClient: PodsClient,
     mediaSource: ExtMediaSource,
 ) {
     private val mediaStream = AudioStream(AudioManager.STREAM_MUSIC)

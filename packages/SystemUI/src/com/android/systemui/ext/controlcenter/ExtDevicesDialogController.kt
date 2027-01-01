@@ -35,6 +35,7 @@ import com.android.systemui.dagger.SysUISingleton
 import com.android.systemui.dagger.qualifiers.Main
 import com.android.systemui.ext.controlcenter.ui.ControlCenterDevicesSheet
 import com.android.systemui.ext.controlcenter.ui.createControlCenterDialog
+import com.android.systemui.ext.pods.PodsClient
 import com.android.systemui.media.dialog.MediaItem
 import com.android.systemui.media.dialog.MediaSwitchingController
 import com.android.systemui.media.dialog.MediaSwitchingType
@@ -63,6 +64,7 @@ constructor(
     private val systemUIDialogFactory: SystemUIDialogFactory,
     private val shadeDialogContextInteractor: ShadeDialogContextInteractor,
     private val activityStarter: ActivityStarter,
+    private val podsClient: PodsClient,
     @Main private val mainDispatcher: CoroutineDispatcher,
 ) {
     private var currentDialog: SystemUIDialog? = null
@@ -115,6 +117,7 @@ constructor(
             systemUIDialogFactory.createControlCenterDialog { d ->
                 val scope = rememberCoroutineScope()
                 val outputs by outputState.collectAsStateWithLifecycle()
+                val pods by podsClient.pods.collectAsStateWithLifecycle()
                 var btDevices by remember { mutableStateOf<List<DeviceItem>>(emptyList()) }
 
                 DisposableEffect(d) {
@@ -156,12 +159,10 @@ constructor(
                     audioOutputs = outputs.devices,
                     activeOutputId = outputs.activeId,
                     otherDevices = otherDevices,
+                    pods = pods,
                     onSelectOutput = { device ->
                         switchingController.connectDevice(device)
                         outputState.update { it.copy(activeId = device.id) }
-                    },
-                    onAdjustOutputVolume = { device, volume ->
-                        switchingController.adjustVolume(device, volume)
                     },
                     onOtherDeviceClick = { item ->
                         scope.launch(mainDispatcher) {

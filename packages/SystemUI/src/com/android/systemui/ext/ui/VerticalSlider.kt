@@ -329,7 +329,7 @@ private fun VerticalSliderCore(
 private val ICON_BOTTOM = 18.dp
 private val INTERACTIVE_ICON_BOTTOM = 15.dp
 /** 长按展开后大滑块的高度，拖动距离按它换算。 */
-internal val EXPANDED_DRAG_HEIGHT = 336.dp
+internal val EXPANDED_DRAG_HEIGHT = 352.dp
 private const val COVERED = 0.18f
 private const val SETTLE_MS = 100L
 private const val OVERDRAG_FACTOR = 0.15f
