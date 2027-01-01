@@ -226,7 +226,12 @@ fun Island(
                         onExpandedChange(false)
                     },
                     canOpen = primary.onOpen != null,
-                    hasCutout = state.cutoutWidth > 0,
+                    cutoutCenterY =
+                        if (state.cutoutWidth > 0) {
+                            with(density) { state.anchorCenterY.toDp() } - IslandDimens.CardTop
+                        } else {
+                            null
+                        },
                     expanded = state.expanded,
                     onDismiss = {
                         ExtHaptics.thresholdCancel(view)
@@ -410,7 +415,11 @@ private fun MoreButton(
     }
 }
 
-/** 胶囊和第一张卡片共用的底，大小在两者之间插值。 */
+/**
+ * 胶囊和第一张卡片共用的底，大小在两者之间插值。
+ *
+ * @param cutoutCenterY 展开后，摄像头开孔中心离卡片顶部的距离。没有开孔时为 null。
+ */
 @Composable
 private fun PrimarySurface(
     item: IslandItem,
@@ -421,7 +430,7 @@ private fun PrimarySurface(
     onClick: () -> Unit,
     onOpen: () -> Unit,
     canOpen: Boolean,
-    hasCutout: Boolean,
+    cutoutCenterY: Dp?,
     expanded: Boolean,
     onDismiss: () -> Unit,
 ) {
@@ -445,7 +454,7 @@ private fun PrimarySurface(
                     PillContent(
                         shown.value,
                         gap,
-                        hasCutout,
+                        cutoutCenterY != null,
                         Modifier.layout { measurable, constraints ->
                             val placeable = measurable.measure(constraints)
                             if (item.key == key) onPillWidth(placeable.width)
@@ -458,13 +467,14 @@ private fun PrimarySurface(
             Box(
                 Modifier.fillMaxWidth()
                     .graphicsLayer { alpha = ((expand() - 0.3f) / 0.7f).coerceIn(0f, 1f) }
-                    .padding(
-                        top =
-                            if (hasCutout) IslandDimens.CutoutInset - IslandDimens.CardPadding
-                            else 0.dp
-                    )
             ) {
-                if (expanded || expand() > 0f) CardContent(item, running = expanded)
+                if (expanded || expand() > 0f) {
+                    CardContent(
+                        item,
+                        running = expanded,
+                        cutout = cutoutCenterY?.let { CardCutout(gap, it) },
+                    )
+                }
             }
         },
         modifier =

@@ -188,6 +188,7 @@ class SliderUi(
  * @param progress 展开程度，从 0 到 1，跟着手指变化。各行按它依次出现。
  * @param listening 面板是否看得见，看不见时不刷新播放进度。
  * @param brightness 为空时不显示亮度，例如面板在外接屏幕上。
+ * @param activePodsName 声音正从 AirPods 播放时是它的名称，这时相关的图标都换成耳机。
  */
 @Composable
 fun ControlCenterLayout(
@@ -208,6 +209,7 @@ fun ControlCenterLayout(
     onRinger: (Ringer) -> Unit,
     modifier: Modifier = Modifier,
     activeDeviceName: String? = null,
+    activePodsName: String? = null,
 ) {
     val tileRows = tiles.chunked(ControlCenterDimens.Columns)
     val rowCount = FIXED_ROWS + tileRows.size
@@ -238,13 +240,14 @@ fun ControlCenterLayout(
                 }
             }
             Slider(volume, R.string.ext_cc_volume) { tint, _ ->
-                VolumeIcon(tint, muted = volume.value <= 0f)
+                VolumeIcon(tint, muted = volume.value <= 0f, onPods = activePodsName != null)
             }
         }
         CardRow(Modifier.row(3)) {
             DevicesCard(
                 connected = connectedDevices,
-                activeDeviceName = activeDeviceName,
+                activeDeviceName = activePodsName ?: activeDeviceName,
+                onPods = activePodsName != null,
                 onClick = onDevices,
                 modifier = Modifier.weight(1f).fillMaxHeight(),
             )
@@ -570,11 +573,22 @@ private fun Slider(
 }
 
 @Composable
-internal fun VolumeIcon(tint: Color, muted: Boolean) {
+internal fun VolumeIcon(
+    tint: Color,
+    muted: Boolean,
+    onPods: Boolean = false,
+    size: Dp = ControlCenterDimens.TileIcon,
+) {
     Icon(
-        painterResource(if (muted) R.drawable.ic_ext_vol_mute else R.drawable.ic_ext_vol),
+        painterResource(
+            when {
+                onPods -> R.drawable.ic_ext_pods
+                muted -> R.drawable.ic_ext_vol_mute
+                else -> R.drawable.ic_ext_vol
+            }
+        ),
         contentDescription = null,
-        Modifier.size(ControlCenterDimens.TileIcon),
+        Modifier.size(size),
         tint = tint,
     )
 }
@@ -583,6 +597,7 @@ internal fun VolumeIcon(tint: Color, muted: Boolean) {
 private fun DevicesCard(
     connected: Int,
     activeDeviceName: String?,
+    onPods: Boolean,
     onClick: () -> Unit,
     modifier: Modifier,
 ) {
@@ -620,7 +635,7 @@ private fun DevicesCard(
             contentAlignment = Alignment.Center,
         ) {
             Icon(
-                painterResource(R.drawable.ic_ext_devices),
+                painterResource(if (onPods) R.drawable.ic_ext_pods else R.drawable.ic_ext_devices),
                 contentDescription = null,
                 Modifier.size(ControlCenterDimens.TileIcon),
                 tint = Color.White,

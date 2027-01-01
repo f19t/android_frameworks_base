@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- AirPods 的字符串，单独成文件，避免改动上游的 strings.xml -->
+<resources xmlns:xliff="urn:oasis:names:tc:xliff:document:1.2">
+    <string name="ext_pods_left">左耳</string>
+    <string name="ext_pods_right">右耳</string>
+    <string name="ext_pods_case">充电盒</string>
+    <string name="ext_pods_disconnected">未连接</string>
+    <string name="ext_pods_low">电量低</string>
+    <string name="ext_pods_unavailable">暂时无法切换聆听模式</string>
+    <string name="ext_pods_no_data">暂时读不到电量，无法切换聆听模式</string>
+    <string name="ext_pods_listening_mode">聆听模式</string>
+    <string name="ext_pods_transparency">通透</string>
+    <string name="ext_pods_adaptive">自适应</string>
+    <string name="ext_pods_noise_cancellation">降噪</string>
+    <string name="ext_pods_mode_off">关闭</string>
+    <string name="ext_pods_conversation">对话感知</string>
+    <string name="ext_pods_on">开启</string>
+    <string name="ext_pods_off">关闭</string>
+    <string name="ext_pods_strength">自适应强度</string>
+    <string name="ext_pods_connected">已连接</string>
+    <string name="ext_pods_in_use">使用中</string>
+    <string name="ext_pods_battery">电量 <xliff:g id="level" example="92%">%1$s</xliff:g></string>
+</resources>

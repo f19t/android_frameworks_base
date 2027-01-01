@@ -41,6 +41,7 @@ constructor(
     ongoing: IslandOngoingSource,
     media: IslandMediaSource,
     device: IslandDeviceSource,
+    pods: IslandPodsSource,
 ) {
     val enabled: StateFlow<Boolean> =
         settings.isEnabled(KEY).stateIn(scope, SharingStarted.Eagerly, false)
@@ -52,6 +53,7 @@ constructor(
                     listOf(
                         device.charging,
                         device.headset,
+                        pods.pods,
                         ongoing.calls,
                         ongoing.projections,
                         ongoing.liveUpdates,

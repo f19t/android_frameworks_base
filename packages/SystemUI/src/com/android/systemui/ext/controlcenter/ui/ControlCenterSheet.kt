@@ -23,11 +23,8 @@ import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.awaitEachGesture
-import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
-import androidx.compose.foundation.gestures.horizontalDrag
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement.spacedBy
 import androidx.compose.foundation.layout.Box
@@ -48,7 +45,6 @@ import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
-import androidx.compose.foundation.progressSemantics
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -68,15 +64,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.shadow
-import androidx.compose.ui.geometry.CornerRadius
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
@@ -85,12 +76,10 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.paneTitle
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.semantics.setProgress
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.android.systemui.ext.ui.ExtColors
@@ -103,8 +92,6 @@ import com.android.systemui.statusbar.phone.EdgeToEdgeDialogDelegate
 import com.android.systemui.statusbar.phone.SystemUIDialog
 import com.android.systemui.statusbar.phone.SystemUIDialogFactory
 import com.android.systemui.statusbar.phone.create
-import kotlin.math.roundToInt
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 /**
@@ -438,117 +425,6 @@ internal fun SheetActionButton(
     }
 }
 
-/** 弹窗内 28dp 胶囊横滑块，对齐 docs/效果图/控制中心.html 的 .slider.flat。 */
-@Composable
-internal fun SheetFlatSlider(
-    value: Float,
-    onChange: (Float) -> Unit,
-    onFinished: (Float) -> Unit,
-    modifier: Modifier = Modifier,
-    steps: Int = 0,
-    onProgressChanged: ((Float) -> Unit)? = null,
-) {
-    val colors = ExtColors.current
-    val view = LocalView.current
-    val scope = rememberCoroutineScope()
-    val shown = remember { Animatable(value.coerceIn(0f, 1f)) }
-    var dragging by remember { mutableStateOf(false) }
-    var settling by remember { mutableStateOf(false) }
-    val currentOnChange by rememberUpdatedState(onChange)
-    val currentOnFinished by rememberUpdatedState(onFinished)
-    val currentOnProgress by rememberUpdatedState(onProgressChanged)
-
-    LaunchedEffect(value, dragging) {
-        if (dragging) {
-            settling = true
-            return@LaunchedEffect
-        }
-        if (settling) {
-            delay(SETTLE_MS)
-            settling = false
-        }
-        shown.animateTo(value.coerceIn(0f, 1f), ExtMotion.control())
-    }
-
-    LaunchedEffect(shown.value) { currentOnProgress?.invoke(shown.value) }
-
-    val trackOff = trackOffColor()
-    Box(
-        modifier
-            .fillMaxWidth()
-            .height(28.dp)
-            .progressSemantics(shown.value, 0f..1f, steps)
-            .semantics {
-                setProgress { target ->
-                    val next = target.coerceIn(0f, 1f)
-                    currentOnChange(next)
-                    currentOnFinished(next)
-                    true
-                }
-            }
-            .pointerInput(Unit) {
-                awaitEachGesture {
-                    val down = awaitFirstDown(requireUnconsumed = false)
-                    down.consume()
-                    view.parent?.requestDisallowInterceptTouchEvent(true)
-                    val trackW = size.width.toFloat().coerceAtLeast(1f)
-                    val initial = (down.position.x / trackW).coerceIn(0f, 1f)
-                    var position = initial
-                    var hitEdge = position == 0f || position == 1f
-                    var lastStep = if (steps > 0) (position * (steps + 1)).roundToInt() else -1
-                    dragging = true
-                    scope.launch { shown.snapTo(position) }
-                    currentOnChange(position)
-                    try {
-                        horizontalDrag(down.id) { change ->
-                            change.consume()
-                            val delta = change.positionChange().x / trackW
-                            val old = position
-                            position = (position + delta).coerceIn(0f, 1f)
-                            if (position == old) return@horizontalDrag
-                            val atEdge = position == 0f || position == 1f
-                            if (atEdge && !hitEdge) {
-                                ExtHaptics.sliderEdge(view)
-                            } else if (!atEdge && steps > 0) {
-                                val stepIndex = (position * (steps + 1)).roundToInt()
-                                if (stepIndex != lastStep) {
-                                    ExtHaptics.sliderStep(view)
-                                    lastStep = stepIndex
-                                }
-                            }
-                            if (atEdge && steps > 0) {
-                                lastStep = (position * (steps + 1)).roundToInt()
-                            }
-                            hitEdge = atEdge
-                            scope.launch { shown.snapTo(position) }
-                            currentOnChange(position)
-                        }
-                        currentOnFinished(position)
-                    } finally {
-                        dragging = false
-                    }
-                }
-            }
-            .clip(CircleShape)
-            .drawBehind {
-                val r = CornerRadius(size.height / 2f)
-                drawRoundRect(trackOff, cornerRadius = r)
-                val v = shown.value.coerceIn(0f, 1f)
-                val fillW = size.height + (size.width - size.height) * v
-                val left = if (layoutDirection == LayoutDirection.Rtl) size.width - fillW else 0f
-                drawRoundRect(colors.accent, Offset(left, 0f), Size(fillW, size.height), r)
-                val thumbD = size.height - 6.dp.toPx()
-                val thumbX =
-                    if (layoutDirection == LayoutDirection.Rtl) {
-                        size.width - 3.dp.toPx() - thumbD / 2f - (size.width - size.height) * v
-                    } else {
-                        3.dp.toPx() + thumbD / 2f + (size.width - size.height) * v
-                    }
-                drawCircle(Color.White, radius = thumbD / 2f, center = Offset(thumbX, size.height / 2f))
-            }
-    )
-}
-
 @Composable
 internal fun trackOffColor(): Color =
     if (isSystemInDarkTheme()) Color(0xFF4B505A) else Color(0xFFC3C8D1)
@@ -561,6 +437,5 @@ private val DISMISS_DRAG_DISTANCE = 110.dp
 private val DISMISS_VELOCITY_DP = 300.dp
 private const val UPWARD_RESISTANCE = 0.15f
 private const val DISABLED_ALPHA = 0.4f
-private const val SETTLE_MS = 100L
 private val SCRIM_LIGHT = Color(0x6B0A0C12)
 private val SCRIM_DARK = Color(0x99000000)

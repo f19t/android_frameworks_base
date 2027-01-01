@@ -20,6 +20,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.view.Display
+import androidx.compose.runtime.snapshotFlow
 import com.android.app.displaylib.PerDisplayRepository
 import com.android.systemui.CoreStartable
 import com.android.systemui.broadcast.BroadcastDispatcher
@@ -60,6 +61,7 @@ constructor(
     @Application private val context: Context,
     @Application private val scope: CoroutineScope,
     private val interactor: IslandInteractor,
+    private val expansion: IslandExpansion,
     private val displaySubcomponents: PerDisplayRepository<SystemUIDisplaySubcomponent>,
     private val shadeInteractor: ShadeInteractor,
     private val keyguardStateController: KeyguardStateController,
@@ -78,6 +80,9 @@ constructor(
                 IslandStatusBarSpace.replacesChips.value = enabled
                 if (!enabled) window?.remove()
             }
+        }
+        scope.launch {
+            snapshotFlow { state.expanded }.collect { expansion.expanded.value = it }
         }
         scope.launch {
             interactor.items.collect { items ->

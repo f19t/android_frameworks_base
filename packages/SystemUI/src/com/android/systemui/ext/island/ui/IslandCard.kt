@@ -39,6 +39,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -60,6 +61,7 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.android.systemui.ext.island.IslandAction
@@ -73,10 +75,26 @@ import com.android.systemui.ext.ui.extPressScale
 import com.android.systemui.res.R
 import kotlinx.coroutines.delay
 
-/** 展开后一张卡片的内容，不含底色。[running] 为 false 时不刷新播放进度。 */
+/** 第一张卡片里摄像头开孔的位置。[gap] 是中间要让开的宽度，[centerY] 从卡片顶部算起。 */
+@Immutable
+internal data class CardCutout(val gap: Dp, val centerY: Dp)
+
+/**
+ * 展开后一张卡片的内容，不含底色。
+ *
+ * @param running 为 false 时不刷新播放进度。
+ * @param cutout 没有开孔，或不是第一张卡片时为 null。
+ */
 @Composable
-internal fun CardContent(item: IslandItem, running: Boolean, modifier: Modifier = Modifier) {
-    Column(modifier.fillMaxWidth().padding(IslandDimens.CardPadding)) {
+internal fun CardContent(item: IslandItem, running: Boolean, cutout: CardCutout? = null) {
+    val pods = item.pods
+    if (pods != null) {
+        PodsCard(item, pods, cutout)
+        return
+    }
+    val padding = IslandDimens.CardPadding
+    val top = if (cutout != null) IslandDimens.CutoutInset else padding
+    Column(Modifier.fillMaxWidth().padding(padding, top, padding, padding)) {
         val media = item.media
         if (media != null) {
             MediaCard(item, media, running)
