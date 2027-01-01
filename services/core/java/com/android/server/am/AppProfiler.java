@@ -1397,7 +1397,7 @@ public class AppProfiler {
 
         final boolean levelChanged = mLastMemoryLevel != memFactor;
         mLastMemoryLevel = memFactor;
-        if (levelChanged) TombstoneController.onMemoryLevelChanged();
+        if (levelChanged) TombstoneController.onMemoryLevelChanged(memFactor);
         mLastNumProcesses = mService.mProcessList.getLruSizeLOSP();
 
         // Dispatch UI_HIDDEN to processes that need it

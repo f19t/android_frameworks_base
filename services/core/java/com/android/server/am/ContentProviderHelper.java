@@ -310,6 +310,9 @@ public class ContentProviderHelper {
 
                 checkAssociationAndPermissionLocked(r, cpi, callingUid, userId, checkCrossUser,
                         cpr.name.flattenToShortString(), startTime);
+                if (isWakeupBlockedLocked(r, cpi)) {
+                    return null;
+                }
 
                 final int providerProcessState = cpr.mProc.getProcState();
 
@@ -406,6 +409,9 @@ public class ContentProviderHelper {
 
                 checkAssociationAndPermissionLocked(r, cpi, callingUid, userId, !singleton,
                         name, startTime);
+                if (isWakeupBlockedLocked(r, cpi)) {
+                    return null;
+                }
 
                 if (!mService.mProcessesReady && !cpi.processName.equals("system")) {
                     // If this content provider does not run in the system
@@ -1653,6 +1659,14 @@ public class ContentProviderHelper {
                 + " (pid=" + callingPid + ", uid=" + callingUid + ")" + suffix;
         Slog.w(TAG, msg);
         return msg;
+    }
+
+    /** 墓碑策略的链式启动拦截，拦下时按找不到 provider 处理。 */
+    private boolean isWakeupBlockedLocked(ProcessRecord callingApp, ProviderInfo cpi) {
+        return callingApp != null && callingApp.getPkgList().searchEachPackage(pkgName ->
+                TombstoneController.shouldAllowAssociationLocked(mService, pkgName,
+                        callingApp.uid, cpi.packageName, cpi.getUid())
+                        ? null : pkgName) != null;
     }
 
     private String checkContentProviderAssociation(ProcessRecord callingApp, int callingUid,
