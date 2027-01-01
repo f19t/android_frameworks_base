@@ -350,6 +350,10 @@ public final class TombstoneController extends ITombstoneManager.Stub {
                 || uid2 < Process.FIRST_APPLICATION_UID) {
             return true;
         }
+        // 选了 FCM 或不使用小米推送的应用，与 xmsf 互相不能连接。
+        if (PushController.isXmsfBlocked(pkg1, uid1, pkg2, uid2)) {
+            return false;
+        }
         // 已验签的小米推送服务（xmsf）唤醒第三方应用时放行，并临时解冻、授予短时有界电源豁免。
         // 不受墓碑和链式拦截开关影响：系统自带的后台启动限制和冻结一直存在，没有豁免应用就起不了推送服务。
         if (PushController.XMSF_PACKAGE.equals(pkg1)

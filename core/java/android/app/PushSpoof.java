@@ -45,6 +45,11 @@ public final class PushSpoof {
     public static final int LEVEL_MIUI_VERSION = 1;
     /** 再加上厂商和品牌，用于第三方应用。 */
     public static final int LEVEL_XIAOMI = 2;
+    /**
+     * 厂商和品牌改成 Google，不带 MIUI 版本号。只在本身是小米的手机上，用于选了 FCM 的应用：
+     * 不改的话，推送 SDK 看到小米手机就不会启用 FCM。
+     */
+    public static final int LEVEL_GOOGLE = 3;
 
     private static final String TAG = "ExtPush";
 
@@ -72,8 +77,8 @@ public final class PushSpoof {
             return;
         }
         sSpoofLevel = level;
-        if (level >= LEVEL_XIAOMI) {
-            replaceBuildFields();
+        if (level == LEVEL_XIAOMI || level == LEVEL_GOOGLE) {
+            replaceBuildFields(getManufacturer(level), getBrand(level));
         }
     }
 
@@ -83,7 +88,7 @@ public final class PushSpoof {
      * <p>运行时不允许目标版本为 Android 17 及以上的进程改写 {@code static final} 字段，判断依据是
      * 进程当前的目标版本，所以改写期间临时调低，随后立即恢复。此时应用的代码还没有运行。
      */
-    private static void replaceBuildFields() {
+    private static void replaceBuildFields(String manufacturer, String brand) {
         final VMRuntime runtime = VMRuntime.getRuntime();
         final int targetSdk = runtime.getTargetSdkVersion();
         final boolean lower = targetSdk > Build.VERSION_CODES.BAKLAVA;
@@ -91,8 +96,8 @@ public final class PushSpoof {
             if (lower) {
                 runtime.setTargetSdkVersion(Build.VERSION_CODES.BAKLAVA);
             }
-            setBuildField("MANUFACTURER");
-            setBuildField("BRAND");
+            setBuildField("MANUFACTURER", manufacturer);
+            setBuildField("BRAND", brand);
         } catch (ReflectiveOperationException | RuntimeException e) {
             // 失败时应用看到真实的机型，只是可能收不到推送，不能影响启动
             Log.w(TAG, "Failed to replace build fields", e);
@@ -103,10 +108,19 @@ public final class PushSpoof {
         }
     }
 
-    private static void setBuildField(String name) throws ReflectiveOperationException {
+    private static String getManufacturer(int level) {
+        return level == LEVEL_GOOGLE ? "Google" : XIAOMI;
+    }
+
+    private static String getBrand(int level) {
+        return level == LEVEL_GOOGLE ? "google" : XIAOMI;
+    }
+
+    private static void setBuildField(String name, String value)
+            throws ReflectiveOperationException {
         final Field field = Build.class.getDeclaredField(name);
         field.setAccessible(true);
-        field.set(null, XIAOMI);
+        field.set(null, value);
     }
 
     /** 返回需要伪装的系统属性字符串值；不需要替换时返回 null。 */
@@ -116,22 +130,29 @@ public final class PushSpoof {
         if (level < LEVEL_MIUI_VERSION || key == null) {
             return null;
         }
-        if (PROP_MIUI_VERSION_CODE.equals(key)) {
-            return MIUI_VERSION_CODE_STR;
+        if (level == LEVEL_XIAOMI || level == LEVEL_GOOGLE) {
+            if (PROP_MANUFACTURER.equals(key)) {
+                return getManufacturer(level);
+            }
+            if (PROP_BRAND.equals(key)) {
+                return getBrand(level);
+            }
         }
-        if (PROP_MIUI_VERSION_NAME.equals(key)) {
-            return MIUI_VERSION_NAME;
-        }
-        if (level >= LEVEL_XIAOMI
-                && (PROP_MANUFACTURER.equals(key) || PROP_BRAND.equals(key))) {
-            return XIAOMI;
+        if (level != LEVEL_GOOGLE) {
+            if (PROP_MIUI_VERSION_CODE.equals(key)) {
+                return MIUI_VERSION_CODE_STR;
+            }
+            if (PROP_MIUI_VERSION_NAME.equals(key)) {
+                return MIUI_VERSION_NAME;
+            }
         }
         return null;
     }
 
     /** 当前属性是否需要替换为伪装整型值。 */
     public static boolean hasSystemPropertyInt(@Nullable String key) {
-        return sSpoofLevel >= LEVEL_MIUI_VERSION && PROP_MIUI_VERSION_CODE.equals(key);
+        return sSpoofLevel >= LEVEL_MIUI_VERSION && sSpoofLevel != LEVEL_GOOGLE
+                && PROP_MIUI_VERSION_CODE.equals(key);
     }
 
     /** 返回伪装整型值（配合 {@link #hasSystemPropertyInt} 使用）。 */

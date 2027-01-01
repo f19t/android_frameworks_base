@@ -45,6 +45,7 @@ import android.permission.PermissionManager;
 import android.util.Slog;
 
 import com.android.internal.util.ArrayUtils;
+import com.android.server.notification.PushController;
 
 import java.util.Objects;
 
@@ -128,6 +129,7 @@ public class BroadcastSkipPolicy {
             return "Association not allowed: broadcasting "
                     + broadcastDescription(r, component);
         }
+        PushController.noteBroadcast(r.callerPackage, r.intent, receiverUid);
         if (!mService.mIntentFirewall.checkBroadcast(r.intent, r.callingUid,
                 r.callingPid, r.resolvedType, receiverUid)) {
             return "Firewall blocked: broadcasting "
