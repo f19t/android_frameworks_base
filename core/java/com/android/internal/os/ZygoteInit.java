@@ -207,6 +207,7 @@ public class ZygoteInit {
         if (!SystemProperties.getBoolean("config.disable_renderscript", false)) {
             System.loadLibrary("compiler_rt");
         }
+        AmapTransitInjector.preloadInZygote();
     }
 
     native private static void nativePreloadAppProcessHALs();
