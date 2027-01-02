@@ -249,6 +249,14 @@ object NotificationHeaderStyle {
         quickQsHeaderHeight: Float,
     ) {
         val headerView = headerViewRef?.get()?.takeIf { it.isAttachedToWindow }
+        val headerParent = headerView?.parent as? ViewGroup
+        if (
+            headerView != null &&
+                headerParent != null &&
+                headerParent.indexOfChild(headerView) != headerParent.childCount - 1
+        ) {
+            headerParent.bringChildToFront(headerView)
+        }
         val active =
             NotificationStyle.showUnifiedHeader &&
                 // 锁屏上拉下来的面板（SHADE_LOCKED）与解锁后保持同一个顶部栏

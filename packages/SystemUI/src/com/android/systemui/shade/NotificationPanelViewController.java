@@ -1000,7 +1000,13 @@ public final class NotificationPanelViewController implements
                         .getKeyguardStatusBarViewController();
         mKeyguardStatusBarViewController.init();
         mNotificationContainerParent = mView.findViewById(R.id.notification_container_parent);
-        NotificationHeaderStyle.attach(mNotificationContainerParent, mActivityStarter);
+        ViewGroup sharedNotificationContainer =
+                mView.getRootView().findViewById(R.id.shared_notification_container);
+        NotificationHeaderStyle.attach(
+                sharedNotificationContainer != null
+                        ? sharedNotificationContainer
+                        : mNotificationContainerParent,
+                mActivityStarter);
         mNotificationStackScrollLayoutController.setOnHeightChangedListener(
                 new NsslHeightChangedListener());
         mNotificationStackScrollLayoutController.setOnEmptySpaceClickListener(
