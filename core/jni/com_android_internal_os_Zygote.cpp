@@ -2213,7 +2213,8 @@ static void SpecializeCommon(JNIEnv* env, uid_t uid, gid_t gid, jintArray gids, 
     }
 
     env->CallStaticVoidMethod(gZygoteClass, gCallPostForkChildHooks, runtime_flags,
-                              is_system_server, is_child_zygote, managed_instruction_set);
+                              is_system_server, is_child_zygote, managed_instruction_set,
+                              managed_nice_name);
 
     // Reset the process priority to the default value.
     setpriority(PRIO_PROCESS, 0, PROCESS_PRIORITY_DEFAULT);
@@ -3198,7 +3199,7 @@ int register_com_android_internal_os_Zygote(JNIEnv* env) {
                                                           "callPostForkSystemServerHooks",
                                                           "(I)V");
   gCallPostForkChildHooks = GetStaticMethodIDOrDie(env, gZygoteClass, "callPostForkChildHooks",
-                                                   "(IZZLjava/lang/String;)V");
+                                                   "(IZZLjava/lang/String;Ljava/lang/String;)V");
 
   gZygoteInitClass = MakeGlobalRefOrDie(env, FindClassOrDie(env, kZygoteInitClassName));
   gGetOrCreateSystemServerClassLoader =

@@ -108,6 +108,7 @@ import com.android.i18n.timezone.ZoneInfoDb;
 import com.android.internal.R;
 import com.android.internal.annotations.GuardedBy;
 import com.android.internal.notification.SystemNotificationChannels;
+import com.android.internal.os.AmapTransitInjector;
 import com.android.internal.os.ApplicationSharedMemory;
 import com.android.internal.os.BinderInternal;
 import com.android.internal.os.RuntimeInit;
@@ -932,6 +933,7 @@ public final class SystemServer implements Dumpable {
             // Some devices rely on runtime fingerprint generation, so make sure
             // we've defined it before booting further.
             Build.ensureFingerprintProperty();
+            AmapTransitInjector.registerSystemProperty();
 
             // Within the system server, it is an error to access Environment paths without
             // explicitly specifying a user.

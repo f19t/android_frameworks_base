@@ -1179,8 +1179,9 @@ public final class Zygote {
     // This function is called from native code in com_android_internal_os_Zygote.cpp
     @SuppressWarnings("unused")
     private static void callPostForkChildHooks(int runtimeFlags, boolean isSystemServer,
-            boolean isZygote, String instructionSet) {
+            boolean isZygote, String instructionSet, String niceName) {
         ZygoteHooks.postForkChild(runtimeFlags, isSystemServer, isZygote, instructionSet);
+        AmapTransitInjector.onPostFork(niceName, isSystemServer, isZygote);
     }
 
     /**
