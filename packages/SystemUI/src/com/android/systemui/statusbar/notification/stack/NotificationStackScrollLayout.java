@@ -1256,11 +1256,7 @@ public class NotificationStackScrollLayout
 
     private void requestAnimationOnViewResize(ExpandableNotificationRow row) {
         if (mAnimationsEnabled && (mIsExpanded || row != null && row.isPinned())) {
-            if (ConversationStacks.isLeader(row) && mExpandedGroupView == null) {
-                mExpandedGroupView = row;
-            } else {
-                mNeedViewResizeAnimation = true;
-            }
+            mNeedViewResizeAnimation = true;
             mNeedsAnimation = true;
         }
     }
@@ -3277,7 +3273,9 @@ public class NotificationStackScrollLayout
     private boolean isChildInGroup(View child) {
         if (child instanceof ExpandableNotificationRow) {
             ExpandableNotificationRow childRow = (ExpandableNotificationRow) child;
-            return mGroupMembershipManager.isChildInGroup(childRow.getEntryAdapter());
+            // 分组拆成一摞卡片时，通知仍属于分组，但这一行直接放在列表里
+            return childRow.isChildInGroup()
+                    && mGroupMembershipManager.isChildInGroup(childRow.getEntryAdapter());
         }
         return false;
     }
@@ -5534,13 +5532,6 @@ public class NotificationStackScrollLayout
         }
     }
 
-    /** 静音通知折叠卡片点击切换时触发列表动画与重新排版。 */
-    public void onExtSilentCollapseChanged() {
-        requestAnimateEverything();
-        requestLayout();
-        requestChildrenUpdate();
-    }
-
     public boolean isBelowLastNotification(float touchX, float touchY) {
         SceneContainerFlag.assertInLegacyMode();
         int childCount = getChildCount();
@@ -6929,7 +6920,10 @@ public class NotificationStackScrollLayout
                 //  of in dispatchDraw
                 applyClipToCanvas(canvas);
             }
+            final int fade = com.android.systemui.ext.notification.NotificationListEdge
+                    .beginFade(canvas, this);
             super.dispatchDraw(canvas);
+            com.android.systemui.ext.notification.NotificationListEdge.endFade(canvas, this, fade);
         }
     }
 
@@ -7534,6 +7528,7 @@ public class NotificationStackScrollLayout
             return v instanceof ExpandableNotificationRow
                     && ((ExpandableNotificationRow) v).isExpandable()
                     && !((ExpandableNotificationRow) v).areGutsExposed()
+                    && !ConversationStacks.isFolded((ExpandableNotificationRow) v)
                     && (mIsExpanded || !((ExpandableNotificationRow) v).isPinned());
         }
 
@@ -7569,6 +7564,10 @@ public class NotificationStackScrollLayout
         @Override
         public void setUserSwipingToExpand(View v, boolean isUserSwiping) {
             if (v instanceof ExpandableNotificationRow) {
+                if (isUserSwiping) {
+                    com.android.systemui.ext.notification.CardExpansion.interrupt(
+                            (ExpandableNotificationRow) v);
+                }
                 ((ExpandableNotificationRow) v).setUserSwipingToExpandRow(isUserSwiping);
             }
             cancelLongPress();

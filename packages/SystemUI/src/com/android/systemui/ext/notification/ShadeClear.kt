@@ -57,11 +57,13 @@ object ShadeClear {
 
     private fun snapshot(rows: List<ExpandableNotificationRow>): Map<String, Item> {
         val items = linkedMapOf<String, Item>()
-        for (row in rows) {
-            val sbn = row.entryAdapter?.sbn ?: continue
-            val entry = ShadeOrganizer.entry(sbn.key) ?: continue
-            if (entry.sbn !== sbn || !eligible(entry)) continue
-            items[sbn.key] = Item(sbn, minOf(6, items.size) * 18L)
+        val entries = rows.mapNotNull { row ->
+            val sbn = row.entryAdapter?.sbn ?: return@mapNotNull null
+            ShadeOrganizer.entry(sbn.key)?.takeIf { it.sbn === sbn && eligible(it) }
+        }
+        // 拆开的分组，汇总通知不在列表里，要一起清除
+        for (entry in ConversationStacks.withSummaries(entries)) {
+            if (eligible(entry)) items[entry.key] = Item(entry.sbn, minOf(6, items.size) * 18L)
         }
         // Avoid showing a whole group disappearing and then coming back if one member is protected.
         val allowed = targets(items).mapTo(hashSetOf()) { it.key }
@@ -108,7 +110,8 @@ object ShadeClear {
             animationStyle = 0
         }
         panel.addView(TextView(ctx).apply {
-            text = ctx.getString(R.string.ext_cleared, items.size)
+            val count = items.values.count { !it.sbn.notification.isGroupSummary }
+            text = ctx.getString(R.string.ext_cleared, count.coerceAtLeast(1))
             setTextColor(NotificationStyle.textColor(ctx))
             textSize = 14f
             val pad = (14 * dp).toInt()

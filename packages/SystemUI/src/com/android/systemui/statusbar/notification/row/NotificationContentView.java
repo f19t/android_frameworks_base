@@ -1887,7 +1887,7 @@ public class NotificationContentView extends FrameLayout implements Notification
         }
         boolean privateLayout = mContainingNotification != null
                 && this == mContainingNotification.getPrivateLayout();
-        boolean thread = privateLayout && ConversationStacks.isLeader(mContainingNotification);
+        boolean thread = privateLayout && ConversationStacks.isStack(mContainingNotification);
         boolean requestLayout = duringLayout && mIsContentExpandable != (expandable || thread);
         if (mExpandedChild != null) {
             mExpandedWrapper.updateExpandability(expandable || thread, mExpandClickListener, requestLayout);
@@ -1897,10 +1897,6 @@ public class NotificationContentView extends FrameLayout implements Notification
         }
         if (mHeadsUpChild != null) {
             mHeadsUpWrapper.updateExpandability(expandable,  mExpandClickListener, requestLayout);
-        }
-        if (privateLayout) {
-            ConversationStacks.bindButton(mContainingNotification, mContractedWrapper);
-            ConversationStacks.bindButton(mContainingNotification, mExpandedWrapper);
         }
         mIsContentExpandable = expandable || thread;
     }

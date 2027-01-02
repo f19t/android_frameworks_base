@@ -614,7 +614,13 @@ public class NotificationStackScrollLayoutController implements Dumpable {
                             mHeadsUpManager.addSwipedOutNotification(
                                     row.getKey());
                         }
+                        // 叠着的一摞整组清除
+                        List<NotificationEntry> rest = com.android.systemui.ext.notification
+                                .ConversationStacks.foldedRest(row);
                         row.performDismiss(false /* fromAccessibility */);
+                        if (!rest.isEmpty()) {
+                            dismissConfirmedEntries(rest);
+                        }
                     }
 
                     mView.addSwipedOutView(view);
@@ -641,6 +647,10 @@ public class NotificationStackScrollLayoutController implements Dumpable {
                             true /* requireMinHeight */,
                             false /* ignoreDecors */,
                             !SceneContainerFlag.isEnabled() /* ignoreWidth */);
+                    if (com.android.systemui.ext.notification.SilentSectionCollapse
+                            .handlesSwipe(child)) {
+                        return null;
+                    }
 
                     // Verify the MotionEvent x,y are actually inside the touch area of the shelf,
                     // since the shelf may be animated down to a collapsed size on keyguard.
@@ -940,6 +950,8 @@ public class NotificationStackScrollLayoutController implements Dumpable {
     private void setUpView() {
         mView.setStackStateLogger(mStackStateLogger);
         mView.setController(this);
+        com.android.systemui.ext.notification.ConversationStacks.setDismisser(
+                this::dismissConfirmedEntries);
         mView.setLogger(mLogger);
         mTouchHandler = new TouchHandler();
         mView.setTouchHandler(mTouchHandler);
@@ -1806,7 +1818,8 @@ public class NotificationStackScrollLayoutController implements Dumpable {
 
     void dismissConfirmedEntries(List<NotificationEntry> entries) {
         List<EntryWithDismissStats> dismissals = new ArrayList<>();
-        for (NotificationEntry entry : entries) {
+        for (NotificationEntry entry
+                : com.android.systemui.ext.notification.ConversationStacks.withSummaries(entries)) {
             dismissals.add(new EntryWithDismissStats(getDismissedByUserStats(entry),
                     entry.getKey(), entry.hashCode()));
         }

@@ -45,12 +45,12 @@ internal object NotificationOverlay {
     const val PACKAGE = "com.android.systemui"
     private const val NAME_PREFIX = "ext_notification_style_"
     /** 覆盖层注册后会一直保留。修改 [DIMENS] 时把末尾的数字加一，旧的会自动注销。 */
-    private const val NAME = NAME_PREFIX + "2"
+    private const val NAME = NAME_PREFIX + "3"
     private val DIMENS =
         mapOf(
-            "notification_corner_radius" to 20f,
+            "notification_corner_radius" to NotificationStyle.CARD_RADIUS_DP,
             // 相邻通知挨着的一侧，系统用很小的圆角连成一片，这里每张卡片都是完整的圆角
-            "notification_corner_radius_small" to 20f,
+            "notification_corner_radius_small" to NotificationStyle.CARD_RADIUS_DP,
             "notification_divider_height" to 8f,
             // 不同分组之间系统会在上面的 8dp 之外再加一段，这里统一成一种间距
             "notification_section_divider_height" to 0f,

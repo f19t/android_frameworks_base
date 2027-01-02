@@ -22,8 +22,6 @@ internal data class ThreadItem(
 )
 
 internal object ConversationPlan {
-    fun showTitles(people: Int, alerts: Int) = people > 0 && alerts > 0 && people + alerts > 3
-
     /** 消息模板的未读数优先。没有未读数时才看本条通知里的消息，不能把历史相加。 */
     fun previewCount(unread: Int, messages: Int): Int =
         if (unread > 0) unread else messages.coerceAtLeast(0)

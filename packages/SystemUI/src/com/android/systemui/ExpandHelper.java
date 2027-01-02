@@ -339,6 +339,7 @@ public class ExpandHelper implements Gefingerpoken {
                             mWatchingForPull = false;
                         }
                 }
+                maybeStartPush(ev);
                 if (mWatchingForPull) {
                     final float yDiff = ev.getRawY() - mInitialTouchY;
                     final float xDiff = ev.getRawX() - mInitialTouchX;
@@ -381,6 +382,22 @@ public class ExpandHelper implements Gefingerpoken {
             mLastMotionY = ev.getRawY();
             maybeRecycleVelocityTracker(ev);
             return mExpanding;
+        }
+    }
+
+    /** 卡片没有展开箭头，在展开的卡片上往上推就收起它。列表滚动到哪里都可以。 */
+    private void maybeStartPush(MotionEvent ev) {
+        if (mExpanding || mScrollAdapter == null
+                || !com.android.systemui.ext.notification.CardExpansion.startsPush(mResizedView,
+                        ev.getRawX() - mInitialTouchX, ev.getRawY() - mInitialTouchY,
+                        getTouchSlop(ev))) {
+            return;
+        }
+        mWatchingForPull = false;
+        if (startExpanding(mResizedView, BLINDS)) {
+            mLastMotionY = ev.getRawY();
+            mInitialTouchY = ev.getRawY();
+            mHasPopped = false;
         }
     }
 
@@ -468,6 +485,7 @@ public class ExpandHelper implements Gefingerpoken {
                 mInitialTouchY = ev.getRawY();
                 break;
             case MotionEvent.ACTION_MOVE: {
+                maybeStartPush(ev);
                 if (mWatchingForPull) {
                     final float yDiff = ev.getRawY() - mInitialTouchY;
                     final float xDiff = ev.getRawX() - mInitialTouchX;

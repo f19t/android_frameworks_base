@@ -3,11 +3,10 @@
 <resources>
     <string name="ext_notif_people">Conversations</string>
     <string name="ext_notif_alerts">Alerts</string>
-    <string name="ext_notif_expand_thread">Expand %1$d notifications in this conversation</string>
-    <string name="ext_notif_collapse_thread">Collapse %1$d notifications in this conversation</string>
-    <item name="ext_stack_edge" type="id" />
+    <item name="ext_stack_flying" type="id" />
+    <item name="ext_card_expansion" type="id" />
+    <item name="ext_list_fade" type="id" />
     <item name="ext_conversation_stack" type="id" />
-    <item name="ext_conversation_count" type="id" />
     <item name="ext_notification_time_layout" type="id" />
     <string name="ext_notif_settings">Notification settings</string>
     <string name="ext_notif_history">Notification history</string>
@@ -16,25 +15,23 @@
     <string name="ext_silent_notifications_collapse">Collapse</string>
     <item name="ext_footer_spring_x" type="id" />
     <item name="ext_footer_spring_y" type="id" />
-    <item name="ext_notif_action_snapshot" type="id" />
     <item name="ext_action_spring_x" type="id" />
     <item name="ext_action_spring_y" type="id" />
     <item name="ext_silent_header_tag" type="id" />
     <item name="ext_pull_stagger_scaled" type="id" />
-    <item name="ext_silent_section_snapshot" type="id" />
-    <item name="ext_silent_icon_strip" type="id" />
-    <item name="ext_silent_chevron" type="id" />
+    <item name="ext_fold_card" type="id" />
+    <string name="ext_clear_section">Clear</string>
     <item name="ext_empty_footer_snapshot" type="id" />
     <item name="ext_other_header" type="id" />
     <item name="ext_detail_chip" type="id" />
     <item name="ext_detail_padding" type="id" />
     <string name="ext_other_count">Other notifications · %1$d</string>
     <string name="ext_other_title">Other notifications</string>
-    <string name="ext_pin">Pin notification</string>
-    <string name="ext_unpin">Unpin notification</string>
+    <string name="ext_pin">Pin</string>
+    <string name="ext_unpin">Unpin</string>
     <string name="ext_move_other">Move channel to Other</string>
     <string name="ext_move_alert">Move channel to Alerts</string>
-    <string name="ext_mute">Silence channel</string>
+    <string name="ext_mute">Silence these notifications</string>
     <string name="ext_muted">Channel silenced</string>
     <string name="ext_mute_failed">Could not silence channel</string>
     <string name="ext_window">Open in floating window</string>
@@ -48,5 +45,7 @@
     <string name="ext_delivery">Delivery</string>
     <string name="ext_timer">Timer</string>
     <item name="ext_island_source" type="id" />
-    <string name="ext_section_expand">Expand</string>
+    <string name="ext_clear_group">Clear %1$s notifications</string>
+    <item name="ext_detail_code" type="id" />
+    <item name="ext_count_padding" type="id" />
 </resources>

@@ -118,8 +118,6 @@ object NotificationContentStyle {
         for (i in 0 until count) {
             val button = actions.getChildAt(i) as? Button ?: continue
             val lp = button.layoutParams as? ViewGroup.MarginLayoutParams
-            val initialStart = (button.getTag(R.id.ext_notif_action_snapshot) as? Int)
-                ?: (lp?.marginStart ?: 0).also { button.setTag(R.id.ext_notif_action_snapshot, it) }
 
             val base =
                 GradientDrawable().apply {
@@ -141,15 +139,17 @@ object NotificationContentStyle {
             button.setTextSize(TypedValue.COMPLEX_UNIT_SP, ACTION_TEXT_SP)
             button.typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
             button.gravity = Gravity.CENTER
+            // 系统样式里写了靠起始侧，它的优先级比 gravity 高
+            button.textAlignment = View.TEXT_ALIGNMENT_GRAVITY
             button.isAllCaps = false
 
             if (lp != null) {
-                // 等宽时两端与图标对齐；否则首个按钮保留系统的左边距，避免顶到卡片边
+                // 两端与图标对齐。不等宽时，系统已经在最前面留了同样的边距
                 lp.marginStart =
                     when {
                         i > 0 -> gapPx
                         evenly -> (EDGE_DP * density).toInt()
-                        else -> initialStart
+                        else -> 0
                     }
                 // 容器右侧系统已经留了 12dp
                 lp.marginEnd =
@@ -174,7 +174,7 @@ object NotificationContentStyle {
     ): Boolean {
         val buttons =
             (0 until actions.childCount).map { actions.getChildAt(it) }.filter { it.isVisible }
-        if (buttons.size < 2 || buttons.size > MAX_EVEN_BUTTONS) return false
+        if (buttons.isEmpty() || buttons.size > MAX_EVEN_BUTTONS) return false
         // 布局还没测量，用屏幕宽度减去卡片外边距和两端留白估算
         val screen = actions.resources.displayMetrics
         val landscape = actions.resources.configuration.orientation ==

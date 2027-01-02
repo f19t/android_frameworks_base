@@ -45,6 +45,8 @@ object NotificationMotionStyle {
         ambientState: AmbientState,
         context: Context,
     ) {
+        if (!ambientState.isOnKeyguard) ConversationStacks.place(visibleChildren)
+        NotificationListEdge.updateFade(visibleChildren, ambientState)
         if (!NotificationStyle.enabled ||
             SceneContainerFlag.isEnabled ||
             ambientState.isOnKeyguard ||
@@ -75,7 +77,7 @@ object NotificationMotionStyle {
             if (view is FooterView || view is EmptyShadeView || view is EmptyShadeIconView) {
                 continue
             }
-            if (view !is ExpandableNotificationRow && view !is SectionHeaderView) {
+            if (view !is ExpandableNotificationRow && view !is SectionHeaderView && view !is StackTitle) {
                 continue
             }
             if (view === trackedHun || view.isPinned || view.isHeadsUpAnimatingAway) {
@@ -91,7 +93,7 @@ object NotificationMotionStyle {
             val eased = 1f - inv * inv * inv
             val offsetY = -(1f - eased) * (BASE_OFFSET_DP + cardIndex * OFFSET_STEP_DP) * density
             // 标题跟随下一张卡片，自己不占一个延迟档，也不缩放文字。
-            val label = view is SectionHeaderView
+            val label = view is SectionHeaderView || view is StackTitle
             val scale = if (label) 1f else MIN_SCALE + (1f - MIN_SCALE) * eased
 
             viewState.setYTranslation(viewState.getYTranslation() + offsetY, "ext_pull_stagger")

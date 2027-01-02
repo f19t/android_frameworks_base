@@ -15,6 +15,7 @@ import android.graphics.drawable.RippleDrawable
 import android.service.notification.StatusBarNotification
 import android.view.Gravity
 import android.view.View
+import android.view.ViewGroup
 import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
 import android.widget.LinearLayout
 import android.widget.PopupWindow
@@ -30,6 +31,18 @@ import java.util.concurrent.Executor
 object ShadeActions {
     private var current: PopupWindow? = null
     internal var worker: Executor? = null
+    /** 静音卡片里的一行。真正的通知行不显示，菜单要贴着这一行弹出。 */
+    private var anchor: View? = null
+
+    /** 从静音卡片里长按某一行。菜单内容和普通卡片一样，只是位置跟着这一行。 */
+    internal fun showFrom(view: View, row: ExpandableNotificationRow) {
+        anchor = view
+        try {
+            row.showShadeActions(row.width / 2, 0, true)
+        } finally {
+            anchor = null
+        }
+    }
 
     fun close() {
         current?.dismiss()
@@ -50,9 +63,12 @@ object ShadeActions {
         }
 
     internal fun button(context: Context, label: Int, accent: Boolean = false) =
+        button(context, context.getText(label), accent)
+
+    internal fun button(context: Context, label: CharSequence, accent: Boolean = false) =
         TextView(context).apply {
             val dp = resources.displayMetrics.density
-            setText(label)
+            text = label
             setTextColor(if (accent) NotificationStyle.accentColor(context) else NotificationStyle.textColor(context))
             textSize = 15f
             gravity = Gravity.CENTER
@@ -74,7 +90,10 @@ object ShadeActions {
 
     internal fun valid(row: ExpandableNotificationRow, sbn: StatusBarNotification): Boolean =
         available(row) && row.entryAdapter?.sbn === sbn && ShadeOrganizer.entry(sbn.key)?.sbn === sbn &&
-            row.context.getSystemService(KeyguardManager::class.java)?.isDeviceLocked(sbn.user.identifier) == false
+            row.context.getSystemService(KeyguardManager::class.java)?.isDeviceLocked(
+                // 系统通知可能发给所有用户，编号是 -1，直接传进去会抛异常，SystemUI 随之重启
+                AppTiles.userId(sbn)
+            ) == false
 
     @JvmStatic
     fun show(row: ExpandableNotificationRow, longPress: Boolean, manage: Runnable): Boolean {
@@ -82,6 +101,12 @@ object ShadeActions {
         val entry = ShadeOrganizer.entry(sbn.key) ?: return false
         if (!valid(row, sbn)) return false
         close()
+        val from = anchor
+        if (longPress && from == null) {
+            // 叠着的分组长按是散开，单张卡片长按先展开，菜单排在展开后的卡片下面
+            if (ConversationStacks.openOnTap(row)) return true
+            CardExpansion.toggle(row, true)
+        }
         val ctx = row.context
         val dp = ctx.resources.displayMetrics.density
         val content = panel(ctx, false)
@@ -95,7 +120,7 @@ object ShadeActions {
             setBackgroundDrawable(android.graphics.drawable.ColorDrawable(0))
             animationStyle = 0
         }
-        fun action(label: Int, perform: () -> Unit) {
+        fun action(label: CharSequence, perform: () -> Unit) {
             content.addView(button(ctx, label).apply {
                 setOnClickListener {
                     popup.dismiss()
@@ -105,6 +130,19 @@ object ShadeActions {
                     }
                 }
             })
+        }
+        fun action(label: Int, perform: () -> Unit) = action(ctx.getText(label), perform)
+        // 静音卡片里的一行放不下按钮，通知自带的操作放到菜单最前面
+        if (from != null) {
+            val actions = row.privateLayout.expandedChild
+                ?.findViewById<ViewGroup>(com.android.internal.R.id.actions)
+            for (i in 0 until (actions?.childCount ?: 0)) {
+                val source = actions?.getChildAt(i) as? TextView ?: continue
+                if (source.visibility != View.VISIBLE || !source.hasOnClickListeners() ||
+                    source.text.isNullOrBlank() ||
+                    source.getTag(com.android.internal.R.id.remote_input_tag) != null) continue
+                action(source.text) { source.performClick() }
+            }
         }
         val pinned = ShadeOrganizer.isPinned(entry.key)
         if (longPress && (pinned || ShadeOrganizer.canPin(entry))) {
@@ -148,26 +186,28 @@ object ShadeActions {
         return try {
             // Row measurement includes the fully expanded content. Anchor to actualHeight instead.
             val pos = IntArray(2)
-            row.getLocationInWindow(pos)
+            val target = from ?: row
+            val height = from?.height ?: CardExpansion.targetHeight(row)
+            target.getLocationInWindow(pos)
             val gap = (8 * dp).toInt()
             val frame = android.graphics.Rect()
             row.getWindowVisibleDisplayFrame(frame)
             val top = frame.top + gap
             val bottom = minOf(frame.bottom, row.rootView.height) - gap
             val maxHeight = bottom - top
-            val maxWidth = minOf(row.width - gap * 2, (310 * dp).toInt())
+            val maxWidth = minOf(target.width - gap * 2, (310 * dp).toInt())
             if (maxWidth <= 0 || maxHeight <= 0) return false
             scroll.measure(View.MeasureSpec.makeMeasureSpec(maxWidth, View.MeasureSpec.AT_MOST),
                 View.MeasureSpec.makeMeasureSpec(maxHeight, View.MeasureSpec.AT_MOST))
             popup.width = scroll.measuredWidth
             popup.height = scroll.measuredHeight
-            val below = pos[1] + row.actualHeight + gap
+            val below = pos[1] + height + gap
             val above = pos[1] - gap - popup.height
             val under = below + popup.height <= bottom ||
                 (above < top && bottom - below > pos[1] - top)
             val y = (if (under) below else above).coerceIn(top, maxOf(top, bottom - popup.height))
             val rtl = row.layoutDirection == View.LAYOUT_DIRECTION_RTL
-            val x = pos[0] + if (rtl) gap else row.width - popup.width - gap
+            val x = pos[0] + if (rtl) gap else target.width - popup.width - gap
             popup.showAtLocation(row, Gravity.TOP or Gravity.LEFT, x, y)
             if (!longPress) ExtHaptics.click(row)
             reveal(scroll, if (under) -gap else gap)

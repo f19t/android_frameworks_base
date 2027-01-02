@@ -2,24 +2,23 @@
 <resources>
     <string name="ext_notif_people">会话</string>
     <string name="ext_notif_alerts">提醒</string>
-    <string name="ext_notif_expand_thread">展开此会话的 %1$d 条通知</string>
-    <string name="ext_notif_collapse_thread">收起此会话的 %1$d 条通知</string>
     <string name="ext_notif_settings">通知设置</string>
     <string name="ext_notif_history">通知历史</string>
     <string name="ext_silent_notifications_count">%1$d 条静音通知</string>
     <string name="ext_silent_notifications_title">静音通知</string>
     <string name="ext_silent_notifications_collapse">收起</string>
+    <string name="ext_clear_section">清除</string>
     <string name="ext_other_count">其他通知 · %1$d</string>
     <string name="ext_other_title">其他通知</string>
-    <string name="ext_pin">置顶此通知</string>
+    <string name="ext_pin">置顶</string>
     <string name="ext_unpin">取消置顶</string>
     <string name="ext_move_other">此渠道移至其他</string>
     <string name="ext_move_alert">此渠道移至提醒</string>
-    <string name="ext_mute">静音此渠道</string>
-    <string name="ext_muted">此渠道已静音</string>
-    <string name="ext_mute_failed">无法静音此渠道</string>
-    <string name="ext_window">小窗打开</string>
-    <string name="ext_manage">管理通知</string>
+    <string name="ext_mute">静音这类通知</string>
+    <string name="ext_muted">这类通知已静音</string>
+    <string name="ext_mute_failed">无法静音这类通知</string>
+    <string name="ext_window">用小窗打开</string>
+    <string name="ext_manage">通知管理</string>
     <string name="ext_cleared">已清除 %1$d 条通知</string>
     <string name="ext_undo">撤销</string>
     <string name="ext_copy_otp">复制验证码</string>
@@ -28,5 +27,5 @@
     <string name="ext_ride">用车</string>
     <string name="ext_delivery">配送</string>
     <string name="ext_timer">倒计时</string>
-    <string name="ext_section_expand">展开</string>
+    <string name="ext_clear_group">清除“%1$s”的通知</string>
 </resources>

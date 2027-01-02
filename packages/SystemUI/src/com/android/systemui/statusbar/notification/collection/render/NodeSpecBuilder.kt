@@ -16,7 +16,6 @@
 
 package com.android.systemui.statusbar.notification.collection.render
 
-import android.app.Notification
 import com.android.app.tracing.traceSection
 import com.android.systemui.ext.notification.ConversationStacks
 import com.android.systemui.statusbar.notification.stack.BUCKET_ALERTING
@@ -73,7 +72,6 @@ class NodeSpecBuilder(
             val sectionHeaders = mutableMapOf<NotifSection?, NodeController?>()
             val sectionCounts = mutableMapOf<NotifSection?, Int>()
             var seenBundle = false
-            var seenMessage = false
 
             for (entry in stacks.arrange(notifList, showHeaders)) {
                 val section = entry.section!!
@@ -83,11 +81,12 @@ class NodeSpecBuilder(
 
                 // If this notif begins a new section, first add the section's header view
                 if (section != currentSection) {
-                    val lightTitle = section.bucket == BUCKET_PEOPLE ||
+                    // 会话和提醒只靠顺序区分，不显示小标题
+                    val plain = section.bucket == BUCKET_PEOPLE ||
                         section.bucket == BUCKET_PRIORITY_PEOPLE || section.bucket == BUCKET_ALERTING
                     if (
                         section.headerController != currentSection?.headerController && showHeaders &&
-                            (!lightTitle || stacks.showTitles ||
+                            (!plain ||
                                 section.sectioner === com.android.systemui.ext.notification.ShadeOrganizer.other)
                     ) {
                         section.headerController?.let { headerController ->
@@ -104,15 +103,6 @@ class NodeSpecBuilder(
                     }
                 }
 
-                // If needed, the AI summaries onboarding affordance should be added above the first
-                // message notification. (It should not appear if there are no messages.)
-                if (!seenMessage && isMessage(entry)) {
-                    seenMessage = true
-                    summaryOnboardingAffordanceManager.nodeController?.let { controller ->
-                        root.children.add(NodeSpecImpl(root, controller))
-                    }
-                }
-
                 // Include onboarding affordance for bundles above the first bundle, if needed.
                 if (!seenBundle && entry is BundleEntry) {
                     seenBundle = true
@@ -121,12 +111,16 @@ class NodeSpecBuilder(
                     }
                 }
 
+                stacks.titleFor(entry)?.let { root.children.add(NodeSpecImpl(root, it)) }
+
                 // Finally, add the actual notif node!
                 root.children.add(buildNotifNode(root, entry))
                 if (Compile.IS_DEBUG) {
                     sectionCounts[section] = sectionCounts.getOrDefault(section, 0) + 1
                 }
             }
+
+            stacks.trimTitles()
 
             if (Compile.IS_DEBUG) {
                 logger.logBuildNodeSpec(lastSections, sectionHeaders, sectionCounts, sectionOrder)
@@ -148,11 +142,4 @@ class NodeSpecBuilder(
                 }
             else -> throw RuntimeException("Unexpected entry: $entry")
         }
-
-    private fun isMessage(entry: PipelineEntry): Boolean {
-        return (entry as? NotificationEntry)
-            ?.sbn
-            ?.notification
-            ?.isStyle(Notification.MessagingStyle::class.java) ?: false
-    }
 }

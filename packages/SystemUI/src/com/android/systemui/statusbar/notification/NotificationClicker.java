@@ -85,6 +85,8 @@ public final class NotificationClicker implements View.OnClickListener {
             return;
         }
 
+        if (com.android.systemui.ext.notification.ConversationStacks.openOnTap(row)) return;
+
         // Mark notification for one frame.
         row.setJustClicked(true);
         DejankUtils.postAfterTraversal(() -> row.setJustClicked(false));

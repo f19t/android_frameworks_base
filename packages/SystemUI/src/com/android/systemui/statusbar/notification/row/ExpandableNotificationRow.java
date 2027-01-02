@@ -435,11 +435,11 @@ public class ExpandableNotificationRow extends ActivatableNotificationView
                     mExpansionChangedListener.onExpansionChanged(nowExpanded);
                 }
             } else {
-                boolean thread = ConversationStacks.isLeader(this);
-                nowExpanded = thread ? !ConversationStacks.isOpen(this) : !isExpanded();
-                if (thread) {
-                    com.android.systemui.ext.ui.ExtHaptics.toggle(this, nowExpanded);
+                if (ConversationStacks.isStack(this)) {
+                    ConversationStacks.toggle(this);
+                    return;
                 }
+                nowExpanded = !isExpanded();
                 setUserExpanded(nowExpanded);
             }
 
@@ -909,7 +909,8 @@ public class ExpandableNotificationRow extends ActivatableNotificationView
         } else if ((isMessagingLayout || NmSummarizationAllFlag.isEnabled())
                 && !TextUtils.isEmpty(summarization)) {
             smallHeight = mMaxSmallHeightWithSummarization;
-        } else if (android.app.Flags.nmCollapsedLines()) {
+        } else if (android.app.Flags.nmCollapsedLines()
+                || com.android.systemui.ext.notification.ShadeTemplate.wraps(contractedView)) {
             smallHeight = mMaxSmallHeightWithSummarization;
         } else {
             smallHeight = mMaxSmallHeight;
@@ -3067,9 +3068,6 @@ public class ExpandableNotificationRow extends ActivatableNotificationView
             return;
         }
         final boolean wasExpanded = isExpanded();
-        if (ConversationStacks.isLeader(this)) {
-            ConversationStacks.setOpen(this, userExpanded, true);
-        }
         if (userExpanded && !mExpandable) return;
         mHasUserChangedExpansion = true;
         mUserExpanded = userExpanded;
@@ -3085,7 +3083,7 @@ public class ExpandableNotificationRow extends ActivatableNotificationView
 
     public void resetUserExpansion() {
         boolean wasExpanded = isExpanded();
-        ConversationStacks.setOpen(this, false, false);
+        ConversationStacks.reset(this);
         mHasUserChangedExpansion = false;
         mUserExpanded = false;
         if (wasExpanded != isExpanded()) {
@@ -3384,8 +3382,8 @@ public class ExpandableNotificationRow extends ActivatableNotificationView
             return canPromotedNotificationShowExpanded(allowOnKeyguard);
         }
 
-        // 对话首条保持紧凑，避免首条通知的系统自动展开与整组折叠状态冲突。
-        if (ConversationStacks.isLeader(this) && !ConversationStacks.isOpen(this)) return false;
+        // 叠着时第一张保持紧凑
+        if (ConversationStacks.isFolded(this)) return false;
         return (!shouldShowPublic()) && (!mOnKeyguard || allowOnKeyguard)
                 && (!hasUserChangedExpansion()
                 && (isSystemExpanded() || isSystemChildExpanded())
@@ -4206,8 +4204,8 @@ public class ExpandableNotificationRow extends ActivatableNotificationView
         }
 
         if (isAccessibilityExpandable()) {
-            boolean expanded = ConversationStacks.isLeader(this)
-                    ? ConversationStacks.isOpen(this) : isShowingExpanded();
+            boolean expanded = ConversationStacks.isStack(this)
+                    ? !ConversationStacks.isFolded(this) : isShowingExpanded();
             if (expanded) {
                 info.addAction(AccessibilityAction.ACTION_COLLAPSE);
                 info.setExpandedState(AccessibilityNodeInfo.EXPANDED_STATE_FULL);
@@ -4342,8 +4340,9 @@ public class ExpandableNotificationRow extends ActivatableNotificationView
             // If we're launching a notification, let's clip if a clip rounded to the clipPath
             canvas.clipPath(mExpandingClipPath);
         }
+        ConversationStacks.clipUnder(canvas, this);
         super.dispatchDraw(canvas);
-        com.android.systemui.ext.notification.NotificationGroupStackDrawer.drawPin(canvas, this);
+        com.android.systemui.ext.notification.NotificationGroupStackDrawer.drawMarks(canvas, this);
         canvas.restore();
     }
 

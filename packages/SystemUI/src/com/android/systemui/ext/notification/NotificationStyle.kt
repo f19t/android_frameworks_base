@@ -86,15 +86,25 @@ object NotificationStyle {
     /** 浅填充按下态（胶囊按钮波纹）。 */
     @JvmStatic fun fillPressedColor(context: Context): Int = colors(context).fillPressed.toArgb()
 
-    /** 卡片极细描边颜色：浅色淡灰边、深色淡白边，增强与模糊壁纸的边界感。 */
+    /** 卡片的亮边，浅色白 55%，深色白 12%。 */
     @JvmStatic
     fun cardStrokeColor(context: Context): Int =
         if (isNight(context)) DARK_CARD_STROKE else LIGHT_CARD_STROKE
 
-    /** 卡片极细描边宽度（0.75dp，至少 1px）。 */
+    /** 卡片描边宽度，0.5dp，至少 1px。 */
     @JvmStatic
     fun cardStrokeWidthPx(context: Context): Int =
-        kotlin.math.ceil(0.75f * context.resources.displayMetrics.density).toInt().coerceAtLeast(1)
+        (0.5f * context.resources.displayMetrics.density).toInt().coerceAtLeast(1)
+
+    /** 卡片圆角，与 [NotificationOverlay] 里的一致。 */
+    const val CARD_RADIUS_DP = 24f
+
+    /** 时间的颜色，比正文浅，比次要文字深。 */
+    @JvmStatic
+    fun timeColor(context: Context): Int = if (isNight(context)) DARK_TIME else LIGHT_TIME
+
+    /** 卡片内部的分隔线。 */
+    internal fun lineColor(context: Context): Int = if (isNight(context)) DARK_LINE else LIGHT_LINE
 
     /** 横幅通知独立大圆角（28dp）。 */
     @JvmStatic
@@ -127,8 +137,12 @@ object NotificationStyle {
     }
 
     private const val NO_BLUR_ALPHA = 0.92f
-    private const val LIGHT_CARD_STROKE = 0x1015171B
-    private const val DARK_CARD_STROKE = 0x1AFFFFFF
+    private const val LIGHT_CARD_STROKE = 0x8CFFFFFF.toInt()
+    private const val DARK_CARD_STROKE = 0x1FFFFFFF
+    private const val LIGHT_TIME = 0xFF4C525C.toInt()
+    private const val DARK_TIME = 0xFFB4BAC6.toInt()
+    private const val LIGHT_LINE = 0x1415171B
+    private const val DARK_LINE = 0x1AFFFFFF
     private const val LIGHT_SHADOW = 0x380A0C12
     private const val DARK_SHADOW = 0x8C000000.toInt()
 }

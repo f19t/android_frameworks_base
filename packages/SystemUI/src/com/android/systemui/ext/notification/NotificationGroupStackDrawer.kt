@@ -16,81 +16,57 @@
 
 package com.android.systemui.ext.notification
 
-import android.animation.Animator
-import android.animation.AnimatorListenerAdapter
-import android.animation.ValueAnimator
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.RectF
+import android.graphics.Typeface
+import android.util.TypedValue
 import android.view.View
-import android.view.animation.DecelerateInterpolator
-import com.android.systemui.res.R
 import com.android.systemui.statusbar.notification.row.ExpandableNotificationRow
 import com.android.systemui.statusbar.notification.row.ExpandableView
 import kotlin.math.abs
 
 /**
- * 分组通知折叠态“叠层卡边”绘制器，在卡片下方绘制 1–2 层微缩半透明卡边。
+ * 画叠着的分组后面露出的卡边，以及右下角的数量。
  *
- * 复用 Paint 与 RectF，仅在 ExpandableNotificationRow.dispatchDraw 中主线程调用，零每帧分配。
- * 叠层底部最多超出 actualHeight 6.5dp，[extraGapAfterPx] 会把下一张卡片往下推同样的距离，
- * 这样叠层下面留出的空隙和其他卡片之间一样。
+ * 复用画笔和路径，只在主线程的 dispatchDraw 里调用，不在每一帧分配对象。卡边超出卡片底部，
+ * [extraGapAfterPx] 把后面的卡片往下推同样的距离，空隙与其他卡片之间一样。
  */
 object NotificationGroupStackDrawer {
     private val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
     private val strokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
+    private val countPaint =
+        Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            textAlign = Paint.Align.CENTER
+            typeface = Typeface.create(Typeface.DEFAULT, 600, false)
+            fontFeatureSettings = "tnum"
+        }
     private val rect = RectF()
 
     private val cardPath = Path()
+    private val layerPath = Path()
 
-    private class Edge(val animation: ValueAnimator, val layers: Int, var amount: Float)
+    /** 锁屏上仍由系统管理的分组。 */
+    private fun nativeLayers(row: ExpandableNotificationRow): Int =
+        if (!row.isSummaryWithChildren || row.isGroupExpanded || row.isBundle) 0
+        else ((row.childrenContainer?.notificationChildCount ?: 0) - 1).coerceIn(0, MAX_LAYERS)
 
-    private fun edge(row: ExpandableNotificationRow) = row.getTag(R.id.ext_stack_edge) as? Edge
+    private fun busy(row: ExpandableNotificationRow): Boolean =
+        row.isGroupExpansionChanging || row.isPinned || row.isHeadsUpAnimatingAway ||
+            row.isExpandAnimationRunning || row.isChildInGroup
 
-    /** 只动画卡边，卡片高度、位移和间距由系统同一轮布局处理。反向点击从当前帧接续。 */
-    fun animateEdge(row: ExpandableNotificationRow, opening: Boolean, count: Int) {
-        val old = edge(row)
-        val start = old?.amount ?: if (opening) 1f else 0f
-        old?.animation?.cancel()
-        if (!row.isAttachedToWindow || !ValueAnimator.areAnimatorsEnabled()) return
-        val end = if (opening) 0f else 1f
-        val animator = ValueAnimator.ofFloat(start, end)
-        val state = Edge(animator, count, start)
-        row.setTag(R.id.ext_stack_edge, state)
-        animator.duration = if (opening) 150L else 225L
-        animator.interpolator = DecelerateInterpolator()
-        animator.addUpdateListener {
-            state.amount = it.animatedValue as Float
-            row.invalidate()
-        }
-        animator.addListener(object : AnimatorListenerAdapter() {
-            override fun onAnimationEnd(animation: Animator) {
-                if (edge(row) === state) row.setTag(R.id.ext_stack_edge, null)
-                row.invalidate()
-            }
-        })
-        animator.start()
-    }
+    private fun layers(row: ExpandableNotificationRow): Int =
+        if (busy(row)) 0 else maxOf(nativeLayers(row), ConversationStacks.restingLayers(row))
 
-    /** 叠层只在折叠、未置顶的分组上显示。 */
-    private fun isStacked(row: ExpandableNotificationRow): Boolean =
-        ((row.isSummaryWithChildren && !row.isGroupExpanded) ||
-            ConversationStacks.collapsedCount(row) > 1 ||
-            (edge(row) != null && ConversationStacks.isLeader(row))) &&
-            !row.isGroupExpansionChanging &&
-            !row.isPinned &&
-            !row.isHeadsUpAnimatingAway &&
-            !row.isExpandAnimationRunning &&
-            !row.isChildInGroup
-
-    /** 卡片下方要多留多少不裁剪，叠层才露得出来。 */
+    /** 卡片下方要多留多少不裁剪，叠层才露得出来。散开途中也留着，停稳时不用再重新裁剪。 */
     @JvmStatic
     fun extraClipBottomPx(view: ExpandableView): Int =
         if (
             view is ExpandableNotificationRow &&
-                isStacked(view) &&
+                !busy(view) &&
+                (nativeLayers(view) > 0 || ConversationStacks.isStack(view)) &&
                 view.clipBottomAmount == 0 &&
                 view.bottomOverlap == 0
         ) {
@@ -100,26 +76,55 @@ object NotificationGroupStackDrawer {
         }
 
     /**
-     * 折叠的分组后面要多留多少间距。
+     * 这个视图后面要多留多少间距，标题行还没长好时是负数。
      *
-     * 不看“正在展开或收起”，否则动画结束时下一张卡片会跳一下。
+     * 不看系统分组“正在展开或收起”，否则动画结束时下一张卡片会跳一下。
      */
     @JvmStatic
     fun extraGapAfterPx(previous: View?): Int {
+        if (previous is StackTitle) return ConversationStacks.gapAfterTitle(previous)
         val row = previous as? ExpandableNotificationRow ?: return 0
-        if (row.isSummaryWithChildren && row.isGroupExpanded) return 0
         if (row.isPinned || row.isHeadsUpAnimatingAway) return 0
-        val layers = layerCount(row)
-        val overhangDp = if (layers >= 3) BACK_LAYER_DP else if (layers == 2) FRONT_LAYER_DP else 0f
-        return (overhangDp * row.resources.displayMetrics.density).toInt()
+        val drop = ConversationStacks.LAYER_DROP_DP * row.resources.displayMetrics.density
+        return (nativeLayers(row) * drop).toInt() + ConversationStacks.gapAfter(row)
     }
 
-    private fun layerCount(row: ExpandableNotificationRow): Int =
-        if (row.isSummaryWithChildren) row.childrenContainer?.notificationChildCount ?: 0
-        else ConversationStacks.collapsedCount(row)
-
+    /** 画在卡片内容上面的标记：置顶短线和数量。 */
     @JvmStatic
-    fun drawPin(canvas: Canvas, row: ExpandableNotificationRow) {
+    fun drawMarks(canvas: Canvas, row: ExpandableNotificationRow) {
+        drawPin(canvas, row)
+        drawCount(canvas, row)
+    }
+
+    private fun drawCount(canvas: Canvas, row: ExpandableNotificationRow) {
+        val count = ConversationStacks.badgeCount(row)
+        if (count < 2 || row.areGutsExposed() || row.isExpandAnimationRunning) return
+        val alpha = ConversationStacks.badgeAlpha(row)
+        if (alpha <= 0.01f) return
+        val context = row.context
+        val metrics = row.resources.displayMetrics
+        val dp = metrics.density
+        val text = if (count > 99) "99+" else count.toString()
+        countPaint.textSize = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, 12f, metrics)
+        val line = countPaint.descent() - countPaint.ascent()
+        val height = maxOf(20 * dp, line + 2 * dp)
+        val width = maxOf(24 * dp, countPaint.measureText(text) + 14 * dp, height)
+        val edge = 14 * dp
+        val right = if (row.layoutDirection == View.LAYOUT_DIRECTION_RTL) edge + width else row.width - edge
+        val bottom = row.actualHeight - edge
+        rect.set(right - width, bottom - height, right, bottom)
+        fillPaint.color = scaleAlpha(NotificationStyle.glassFillColor(context), alpha)
+        canvas.drawRoundRect(rect, height / 2, height / 2, fillPaint)
+        countPaint.color = scaleAlpha(NotificationStyle.textColor(context), alpha)
+        canvas.drawText(
+            text,
+            rect.centerX(),
+            rect.centerY() - (countPaint.ascent() + countPaint.descent()) / 2,
+            countPaint,
+        )
+    }
+
+    private fun drawPin(canvas: Canvas, row: ExpandableNotificationRow) {
         val key = row.entryAdapter?.sbn?.key ?: return
         if (!ShadeOrganizer.isPinned(key) || row.isOnKeyguard || row.isHeadsUp ||
             row.isChildInGroup || row.areGutsExposed() || row.isExpandAnimationRunning ||
@@ -135,86 +140,50 @@ object NotificationGroupStackDrawer {
 
     @JvmStatic
     fun drawBehind(canvas: Canvas, row: ExpandableNotificationRow) {
-        if (!isStacked(row)) return
-
-        val ctx = row.context
-        val density = ctx.resources.displayMetrics.density
-        val actualHeight = row.actualHeight
-        if (row.clipBottomAmount > 0 || row.bottomOverlap > 0 || actualHeight < (44f * density).toInt()) {
-            return
-        }
-
-        val transition = edge(row)
-        val amount = transition?.amount ?: 1f
-        val childCount = transition?.layers ?: layerCount(row)
-        if (childCount < 2) return
-
+        val count = layers(row)
+        if (count == 0 || row.clipBottomAmount > 0 || row.bottomOverlap > 0) return
+        val dp = row.resources.displayMetrics.density
         val width = row.width.toFloat()
-        if (width <= 0f) return
-        val swipeFade = amount * (1f - abs(row.translationX) / (width * 0.35f)).coerceIn(0f, 1f)
-        if (swipeFade <= 0.01f) return
+        val height = row.actualHeight.toFloat()
+        if (width <= 0f || height < 44 * dp) return
+        // 左右滑动时卡边先淡出
+        val fade = (1f - abs(row.translationX) / (width * 0.35f)).coerceIn(0f, 1f)
+        if (fade <= 0.01f) return
 
-        val baseFill = NotificationStyle.cardColor(ctx)
-        val baseStroke = NotificationStyle.cardStrokeColor(ctx)
-        val strokeWidth = NotificationStyle.cardStrokeWidthPx(ctx).toFloat()
-        strokePaint.strokeWidth = strokeWidth
-        val top = (actualHeight - 20f * density).coerceAtLeast(0f)
-
-        // 卡片是半透明的，叠层要避开卡片本身，否则会透出来压住文字
-        val cardRadius = row.bottomCornerRadius
-        rect.set(0f, 0f, width, actualHeight.toFloat())
+        val fill = NotificationStyle.cardColor(row.context)
+        val stroke = NotificationStyle.cardStrokeColor(row.context)
+        strokePaint.strokeWidth = NotificationStyle.cardStrokeWidthPx(row.context).toFloat()
+        // 卡片是半透明的，叠层要避开前面的卡片，否则会透出来压住文字
+        val radius = NotificationStyle.CARD_RADIUS_DP * dp
+        rect.set(0f, 0f, width, height)
         cardPath.rewind()
-        cardPath.addRoundRect(rect, cardRadius, cardRadius, Path.Direction.CW)
+        cardPath.addRoundRect(rect, radius, radius, Path.Direction.CW)
         val saved = canvas.save()
         canvas.clipOutPath(cardPath)
-
-        // 先画底层（第 2 层），再画上层（第 1 层）
-        if (childCount >= 3) {
-            drawLayer(
-                canvas = canvas,
-                left = 20f * density,
-                top = top,
-                right = width - 20f * density,
-                bottom = actualHeight + BACK_LAYER_DP * density * amount,
-                radius = 16f * density,
-                fillColor = scaleAlpha(baseFill, 0.38f * swipeFade),
-                strokeColor = scaleAlpha(baseStroke, 0.45f * swipeFade),
+        for (layer in 1..count) {
+            val inset = layer * ConversationStacks.LAYER_INSET_DP * dp
+            val shade = fade * if (layer == 1) 0.85f else 0.62f
+            rect.set(
+                inset,
+                (height - 2 * radius).coerceAtLeast(0f),
+                width - inset,
+                height + layer * ConversationStacks.LAYER_DROP_DP * dp,
             )
+            fillPaint.color = scaleAlpha(fill, shade)
+            canvas.drawRoundRect(rect, radius, radius, fillPaint)
+            strokePaint.color = scaleAlpha(stroke, shade)
+            canvas.drawRoundRect(rect, radius, radius, strokePaint)
+            if (layer < count) {
+                layerPath.rewind()
+                layerPath.addRoundRect(rect, radius, radius, Path.Direction.CW)
+                canvas.clipOutPath(layerPath)
+            }
         }
-        drawLayer(
-            canvas = canvas,
-            left = 10f * density,
-            top = top,
-            right = width - 10f * density,
-            bottom = actualHeight + FRONT_LAYER_DP * density * amount,
-            radius = 18f * density,
-            fillColor = scaleAlpha(baseFill, 0.62f * swipeFade),
-            strokeColor = scaleAlpha(baseStroke, 0.70f * swipeFade),
-        )
         canvas.restoreToCount(saved)
     }
 
-    private const val EXTRA_BOTTOM_DP = 7.5f
-    private const val FRONT_LAYER_DP = 3.5f
-    private const val BACK_LAYER_DP = 6.5f
-
-    private fun drawLayer(
-        canvas: Canvas,
-        left: Float,
-        top: Float,
-        right: Float,
-        bottom: Float,
-        radius: Float,
-        fillColor: Int,
-        strokeColor: Int,
-    ) {
-        if (right <= left || bottom <= top) return
-        rect.set(left, top, right, bottom)
-        fillPaint.color = fillColor
-        canvas.drawRoundRect(rect, radius, radius, fillPaint)
-        strokePaint.color = strokeColor
-        canvas.drawRoundRect(rect, radius, radius, strokePaint)
-    }
+    private const val MAX_LAYERS = 2
+    private const val EXTRA_BOTTOM_DP = 15f
 
     private fun scaleAlpha(color: Int, factor: Float): Int {
         val alpha = (Color.alpha(color) * factor).toInt().coerceIn(0, 255)

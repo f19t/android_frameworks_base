@@ -278,6 +278,8 @@ public class NotificationHeaderViewWrapper extends NotificationViewWrapper imple
             boolean expandable,
             View.OnClickListener onClickListener,
             boolean requestLayout) {
+        // 卡片没有展开箭头，点图标和标题也和点卡片一样打开应用。分组的标题栏保留原来的操作
+        expandable &= mView instanceof NotificationHeaderView;
         mExpandButton.setVisibility(expandable ? VISIBLE : GONE);
         mExpandButton.setOnClickListener(expandable ? onClickListener : null);
         if (mAltExpandTarget != null) {
@@ -288,6 +290,11 @@ public class NotificationHeaderViewWrapper extends NotificationViewWrapper imple
         }
         if (mNotificationHeader != null) {
             mNotificationHeader.setOnClickListener(expandable ? onClickListener : null);
+        }
+        if (!expandable) {
+            // 设置空的监听器也会让视图变成可点击，把点击吃掉
+            if (mAltExpandTarget != null) mAltExpandTarget.setClickable(false);
+            if (mIconContainer != null) mIconContainer.setClickable(false);
         }
         // Unfortunately, the NotificationContentView has to layout its children in order to
         // determine their heights, and that affects the button visibility.  If that happens

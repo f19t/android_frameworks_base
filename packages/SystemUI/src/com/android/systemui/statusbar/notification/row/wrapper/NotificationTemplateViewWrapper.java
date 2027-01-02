@@ -275,6 +275,9 @@ public class NotificationTemplateViewWrapper extends NotificationHeaderViewWrapp
         // Reinspect the notification. Before the super call, because the super call also updates
         // the transformation types and we need to have our values set by then.
         resolveTemplateViews(row.getEntryAdapter().getSbn());
+        final boolean standard = !(this instanceof NotificationDecoratedCustomViewWrapper)
+                && !NotificationDecoratedCustomViewWrapper.hasCustomView(mView);
+        if (standard) com.android.systemui.ext.notification.ShadeTemplate.apply(mView);
         super.onContentUpdated(row);
         // With the modern templates, a large icon visually overlaps the header, so we can't
         // hide the header, we must show it.
@@ -283,9 +286,7 @@ public class NotificationTemplateViewWrapper extends NotificationHeaderViewWrapp
         if (row.getHeaderVisibleAmount() != DEFAULT_HEADER_VISIBLE_AMOUNT) {
             setHeaderVisibleAmount(row.getHeaderVisibleAmount());
         }
-        if (this instanceof NotificationDecoratedCustomViewWrapper
-                || NotificationDecoratedCustomViewWrapper.hasCustomView(mView)) return;
-        com.android.systemui.ext.notification.ShadeTemplate.apply(mView);
+        if (!standard) return;
         com.android.systemui.ext.notification.NotificationContentStyle.applyTemplate(
                 row, mActionsContainer, mActions, mProgressBar);
     }
@@ -294,7 +295,7 @@ public class NotificationTemplateViewWrapper extends NotificationHeaderViewWrapp
     protected void updateTransformedTypes() {
         // This also clears the existing types
         super.updateTransformedTypes();
-        if (mTitle != null) {
+        if (mTitle != null && (mTitle.getVisibility() != View.GONE || mAltTitle == null)) {
             mTransformationHelper.addTransformedView(TransformableView.TRANSFORMING_VIEW_TITLE,
                     mTitle);
         } else if (mAltTitle != null && mAltTitle.getVisibility() == View.VISIBLE) {

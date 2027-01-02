@@ -123,20 +123,11 @@ public class SectionHeaderView extends StackScrollerDecorView {
         mLabelView.setOnClickListener(listener);
     }
 
-    public void setFoldAction(boolean expanded) {
-        ViewCompat.replaceAccessibilityAction(mLabelView, ACTION_CLICK,
-                getResources().getString(expanded ? R.string.ext_silent_notifications_collapse
-                        : R.string.ext_section_expand), (view, args) -> view.performClick());
-    }
-
-    /** 恢复分组头原始的点击跳转设置监听器。 */
-    public void restoreOriginalHeaderClickListener() {
-        if (mLabelView != null) {
-            mLabelView.setOnClickListener(mLabelClickListener);
-            ViewCompat.replaceAccessibilityAction(mLabelView, ACTION_CLICK,
-                    getResources().getString(
-                            R.string.accessibility_notification_section_header_open_settings), null);
-        }
+    /** 静音和其他通知收进卡片后，高度由卡片决定，逐帧变化。 */
+    @Override
+    public int getIntrinsicHeight() {
+        int height = com.android.systemui.ext.notification.SilentSectionCollapse.heightOf(this);
+        return height > 0 ? height : super.getIntrinsicHeight();
     }
 
     @Override

@@ -16,12 +16,66 @@
 
 package com.android.systemui.ext.notification
 
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.LinearGradient
+import android.graphics.Paint
 import android.graphics.Path
+import android.graphics.PorterDuff
+import android.graphics.PorterDuffXfermode
+import android.graphics.Shader
+import android.view.View
+import com.android.systemui.res.R
 import com.android.systemui.scene.shared.flag.SceneContainerFlag
+import com.android.systemui.statusbar.notification.row.ExpandableView
 import com.android.systemui.statusbar.notification.stack.AmbientState
 
-/** 通知列表上下两端的外观：底部不收成图标架，顶部按卡片的圆角裁剪。 */
+/** 通知列表上下两端的外观：底部不收成图标架，而是渐隐，顶部按卡片的圆角裁剪。 */
 object NotificationListEdge {
+    private const val FADE_DP = 50f
+    private val fadePaint = Paint().apply { xfermode = PorterDuffXfermode(PorterDuff.Mode.DST_OUT) }
+    private var fadeBounds = 0f to 0f
+
+    /** 下面还有没显示完的内容时，底部渐隐。每次排版后调用，数值变了才重画。 */
+    internal fun updateFade(children: List<ExpandableView>, ambientState: AmbientState) {
+        val host = children.firstOrNull()?.parent as? View ?: return
+        val last = children.last().viewState
+        val length = FADE_DP * host.resources.displayMetrics.density
+        val overflow =
+            if (last == null || !hidesShelf(ambientState)) 0f
+            else last.yTranslation + last.height - host.height
+        val fade = (overflow / length).coerceIn(0f, 1f)
+        if (fade == (host.getTag(R.id.ext_list_fade) as? Float ?: 0f)) return
+        host.setTag(R.id.ext_list_fade, fade)
+        host.invalidate()
+    }
+
+    /** 画子视图之前调用，返回值交给 [endFade]。不需要渐隐时返回 -1，没有额外开销。 */
+    @JvmStatic
+    fun beginFade(canvas: Canvas, host: View): Int {
+        val fade = host.getTag(R.id.ext_list_fade) as? Float ?: 0f
+        if (fade <= 0f || !canvas.isHardwareAccelerated) return -1
+        return canvas.saveUnclippedLayer(0, fadeTop(host), host.width, host.height)
+    }
+
+    @JvmStatic
+    fun endFade(canvas: Canvas, host: View, saved: Int) {
+        if (saved == -1) return
+        val fade = host.getTag(R.id.ext_list_fade) as? Float ?: 0f
+        val top = fadeTop(host).toFloat()
+        val bottom = host.height.toFloat()
+        if (fadePaint.shader == null || fadeBounds != top to bottom) {
+            fadeBounds = top to bottom
+            fadePaint.shader =
+                LinearGradient(0f, top, 0f, bottom, 0, Color.BLACK, Shader.TileMode.CLAMP)
+        }
+        fadePaint.alpha = (fade * 255).toInt()
+        canvas.restoreUnclippedLayer(saved, fadePaint)
+    }
+
+    private fun fadeTop(host: View) =
+        (host.height - FADE_DP * host.resources.displayMetrics.density).toInt().coerceAtLeast(0)
+
     /**
      * 解锁后的通知面板不显示底部的图标架，没显示完的卡片直接在屏幕底边截断。
      *

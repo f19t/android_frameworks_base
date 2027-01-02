@@ -26,6 +26,7 @@ import com.android.internal.widget.NotificationRowIconView.ICON_TYPE_LAUNCHER_IC
 import com.android.internal.widget.NotificationRowIconView.ICON_TYPE_SMALL_ICON
 import com.android.internal.widget.NotificationRowIconView.IconType
 import com.android.internal.widget.NotificationRowIconView.NotificationIconProvider
+import com.android.systemui.ext.notification.AppTiles
 import com.android.systemui.notifications.content.icon.AppIconProvider
 import com.android.systemui.statusbar.notification.row.ExpandableNotificationRow
 import com.android.systemui.statusbar.notification.row.NotifRemoteViewsFactory
@@ -85,12 +86,8 @@ constructor(
         return object : NotificationIconProvider {
             @IconType
             override fun getIconType(): Int {
-                var iconType =
-                    if (iconStyleProvider.shouldShowAppIcon(sbn, context)) {
-                        ICON_TYPE_LAUNCHER_ICON
-                    } else {
-                        ICON_TYPE_SMALL_ICON
-                    }
+                // 没有桌面图标的系统组件也由 AppTiles 画成同样形状的方底
+                var iconType = ICON_TYPE_LAUNCHER_ICON
                 if (
                     android.app.Flags.bridgedNotifications() &&
                         (sbn.getNotification().getBridgedNotificationMetadata() != null)
@@ -109,7 +106,7 @@ constructor(
             }
 
             override fun getLauncherIcon(): Drawable {
-                return appIconProvider.getOrFetchAppIcon(
+                return AppTiles.load(context, sbn) ?: appIconProvider.getOrFetchAppIcon(
                     packageName = sbn.packageName,
                     userHandle = context.user,
                     instanceKey = "LEGACY",
